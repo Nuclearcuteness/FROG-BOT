@@ -221,8 +221,11 @@ def checkpoint(msg: str) -> None:
         log(f"report skipped: {e}")
     if not os.getenv("GITHUB_ACTIONS"):
         return
+    paths = " ".join(p for p in ("logs", "state.json", "report.md", "report.png") if (ROOT / p).exists())
+    if not paths:
+        return
     cmds = [
-        "git add logs state.json report.md report.png",
+        f"git add {paths}",
         f'git diff --cached --quiet || git commit -q -m "{msg}"',
         "git pull -q --rebase && git push -q",
     ]
