@@ -84,7 +84,8 @@ def test_multitrack_selection():
     assert s_ja.best_subtitle is None or s_ja.best_subtitle.language != "spa"
 
 
-@pytest.mark.parametrize("name", sorted(f for f in os.listdir(SAMPLES) if not f.startswith("_"))
+@pytest.mark.parametrize("name", sorted(f for f in os.listdir(SAMPLES) if not f.startswith("_")
+                                        and os.path.isfile(os.path.join(SAMPLES, f)))
                          if os.path.isdir(SAMPLES) else [])
 def test_every_sample_traces(name):
     i = P(name)

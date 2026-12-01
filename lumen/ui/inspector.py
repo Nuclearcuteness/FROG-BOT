@@ -126,6 +126,8 @@ class Segmented(QWidget):
 
 class Inspector(QWidget):
     track_requested = Signal(str, int)   # kind ("video"/"audio"/"sub"), ffprobe index
+    title_requested = Signal(int)        # DVD title number
+    embedded_requested = Signal(int)     # index into the embedded list
     export_requested = Signal()
     closed = Signal()
     WIDTH = 440
@@ -134,6 +136,8 @@ class Inspector(QWidget):
         super().__init__(parent)
         self.setFixedWidth(self.WIDTH)
         self.info: MediaInfo | None = None
+        self._dvd: tuple | None = None
+        self._embedded: tuple[list, int] = ([], 0)
         self.sel: Selection | None = None
         self.playing: dict[str, int | None] = {}
         root = QVBoxLayout(self)
@@ -242,7 +246,7 @@ class Inspector(QWidget):
         self._add(lay, l)
 
     def set_media(self, info: MediaInfo, sel: Selection):
-        self.info, self.sel = info, sel
+        self.info, self.sel, self._dvd = info, sel, None
         name = info.tags.get("title") or info.path.replace("\\", "/").rsplit("/", 1)[-1]
         self.title.setText(name)
         self.title.setToolTip(info.path)
@@ -254,12 +258,52 @@ class Inspector(QWidget):
     def set_playing(self, kind: str, ff_index: int | None):
         if self.playing.get(kind) != ff_index:
             self.playing[kind] = ff_index
-            if self.info:
+            if kind == "dvd" and self._dvd:
+                self.set_dvd(*self._dvd)
+            elif self.info:
                 self._build_streams()
+
+    def set_embedded(self, found: list, current: int):
+        """Remember embedded videos; they're listed at the top of Overview."""
+        self._embedded = (found, current)
+
+    def _embedded_cards(self, lay):
+        found, current = self._embedded
+        if not found:
+            return
+        web = not hasattr(found[0], "container")
+        self._section(lay, f"{'Videos on this page' if web else 'Embedded videos'} · {len(found)}")
+        for i, e in enumerate(found):
+            detail = e.label.replace(f"{e.title} · ", "", 1) if web and e.title else e.label
+            detail = detail.removeprefix(f"{e.where} · ")           # the card title already says where
+            c = Card(html.escape(e.where), html.escape(detail), active=(i == current), clickable=True)
+            c.setToolTip("Click to play this video")
+            c.clicked.connect(lambda i=i: self.embedded_requested.emit(i))
+            self._add(lay, c)
+
+    def set_dvd(self, disc: str, titles: list[tuple[int, float, int]]):
+        """Overview page for a DVD: every title, clickable to play it."""
+        self.info = self.sel = None
+        self._dvd = (disc, titles)
+        self.title.setText(disc)
+        self.badges.setText(badge_html(["DVD-Video", f"{len(titles)} titles", "Menus"]))
+        lay = self.pages[0]
+        self._clear(lay)
+        self._clear(self.pages[1])
+        self.tree.clear()
+        self._section(lay, f"Titles · {len(titles)}")
+        cur = self.playing.get("dvd")
+        for n, dur, chapters in titles:
+            c = Card(f"Title {n}", _rows([("Duration", fmt_time(dur, True)), ("Chapters", chapters)]),
+                     active=(n == cur), clickable=True)
+            c.setToolTip("Click to play this title")
+            c.clicked.connect(lambda n=n: self.title_requested.emit(n))
+            self._add(lay, c)
 
     def _build_overview(self):
         lay, info, sel = self.pages[0], self.info, self.sel
         self._clear(lay)
+        self._embedded_cards(lay)
         v, a = sel.best_video, sel.best_audio
         self._section(lay, "Container")
         self._add(lay, Card(html.escape(info.container_long or info.container), _rows([

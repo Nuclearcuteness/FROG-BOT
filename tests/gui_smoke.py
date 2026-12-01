@@ -72,7 +72,7 @@ for n, f in enumerate(files, 1):
             and not any(b.lower() in l.lower() for b in benign)]
     fallbacks = sorted({l.split("] ", 1)[-1][:60] for l in logs if l.startswith("error") and l not in errs})
     fut = w.engine.query("hwdec-current", "video-codec", "frame-drop-count",
-                         "estimated-vf-fps", "container-fps")
+                         "estimated-vf-fps", "container-fps", "video-format")
     while not fut.done():
         pump(0.02)
     st = fut.result()
@@ -84,6 +84,11 @@ for n, f in enumerate(files, 1):
                 want[k] = s.index
     ok_pos = p2 > p1 > 0 or (w.duration and p2 >= w.duration - 0.5)
     ok_tracks = all(sel.get(k) == v for k, v in want.items())
+    # what mpv is really decoding must be what the tracer chose
+    best = w.sel.best_video if w.sel else None
+    ok_codec = best is None or st.get("video-format") == best.codec
+    if not ok_codec:
+        errs.append(f"decoding {st.get('video-format')} but tracer chose {best.codec}")
     status = "PASS" if ok_pos and ok_tracks and not errs else "FAIL"
     present = w.inspector.graph.stats()
     line = (f"{status} {os.path.basename(f):22} pos {p1:5.2f}->{p2:5.2f} dur {w.duration:5.2f} "

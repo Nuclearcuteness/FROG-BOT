@@ -1,5 +1,5 @@
-__pycache__/
+*.lumen.json
 *.pyc
 .pytest_cache/
+__pycache__/
 tests/samples/
-*.lumen.json

@@ -68,6 +68,12 @@ def icon_path(name: str, r: QRectF) -> QPainterPath:
         p.lineTo(x + w * .86, y + h * .78)
         p.lineTo(x + w * .14, y + h * .78)
         p.closeSubpath()
+    elif name == "dvdmenu":                       # 2×2 tile grid
+        g = w * 0.08
+        cw = (w * 0.68 - g) / 2
+        for i in range(2):
+            for j in range(2):
+                p.addRoundedRect(QRectF(x + w * .16 + i * (cw + g), y + h * .16 + j * (cw + g), cw, cw), 2, 2)
     elif name == "tracks":
         for i, ln in enumerate((0.7, 0.5, 0.62)):
             yy = y + h * (0.3 + i * 0.2)
@@ -135,7 +141,7 @@ class IconButton(QWidget):
         ir = r.adjusted(inset, inset, -inset, -inset)
         col = theme.ACCENT_2 if self.checked and not self.primary else theme.TEXT
         path = icon_path(self.icon if not self.icon.startswith("vol") else "vol", ir)
-        stroke_only = self.icon in ("full", "info", "tracks", "open")
+        stroke_only = self.icon in ("full", "info", "tracks", "open", "dvdmenu")
         if stroke_only:
             p.setPen(QPen(col, max(1.6, ir.width() * 0.1), Qt.PenStyle.SolidLine,
                           Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
@@ -226,6 +232,7 @@ class SeekBar(QWidget):
         self.pos = 0.0
         self.buffered = 0.0
         self.chapters: list[float] = []
+        self.skip_ranges: list[tuple[float, float]] = []    # ads / sponsors, drawn in amber
         self._hover_x: float | None = None
         self._drag = False
         self._grow = 0.0
@@ -327,6 +334,13 @@ class SeekBar(QWidget):
             fill(x0 + span * min(1.0, self.buffered / d), theme.BUFFER)
         if self._hover_x is not None and not self._drag:
             fill(max(x0, min(self._hover_x, x1)), QColor(255, 255, 255, 60))
+        if self.skip_ranges and self.duration:
+            amber = QColor(theme.WARN)
+            amber.setAlpha(200)
+            p.setBrush(amber)
+            for a, b in self.skip_ranges:
+                xa, xb = x0 + span * max(0.0, a / d), x0 + span * min(1.0, b / d)
+                p.drawRoundedRect(QRectF(xa, cy - th / 2, max(2.0, xb - xa), th), th / 2, th / 2)
         xp = x0 + span * min(1.0, self.pos / d) if self.duration else x0
         g = QLinearGradient(QPointF(x0, 0), QPointF(x1, 0))
         g.setColorAt(0, theme.ACCENT)

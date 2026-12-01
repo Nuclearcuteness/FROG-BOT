@@ -378,14 +378,15 @@ def _stream(s: dict, frame: dict | None, pts: list[float] | None = None) -> Stre
     return st
 
 
-def probe(path: str, deep: bool = True, timeout: float = 30.0) -> MediaInfo:
+def probe(path: str, deep: bool = True, timeout: float = 30.0, headers: str | None = None) -> MediaInfo:
     """Trace ``path`` to its raw metadata.
 
     ``deep`` additionally decodes the first frame of the first video stream to
     pick up frame-level side data (HDR10+ dynamic metadata, DV RPU, mastering
     display info that some muxers only carry per-frame).
     """
-    data = _run_ffprobe(["-show_format", "-show_streams", "-show_chapters",
+    pre = ["-headers", headers] if headers else []
+    data = _run_ffprobe([*pre, "-show_format", "-show_streams", "-show_chapters",
                          "-show_programs", "-show_error", path], timeout)
     if not data.get("streams"):
         raise ProbeError(data.get("error", {}).get("string") or "no playable streams found")
@@ -394,7 +395,7 @@ def probe(path: str, deep: bool = True, timeout: float = 30.0) -> MediaInfo:
     first_video = next((s for s in data["streams"] if s.get("codec_type") == "video"
                         and not (s.get("disposition") or {}).get("attached_pic")), None)
     if deep and first_video is not None:
-        sel = ["-select_streams", str(first_video["index"])]
+        sel = [*pre, "-select_streams", str(first_video["index"])]
         t = min(timeout, 10.0)
 
         def first_frame():

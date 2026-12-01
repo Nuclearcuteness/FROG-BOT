@@ -63,6 +63,40 @@ def default_surface_format() -> QSurfaceFormat:
     return fmt
 
 
+class SliceStream:
+    """A seekable window [offset, offset+length) of a file, for mpv."""
+
+    def __init__(self, path: str, offset: int, length: int):
+        self.f = open(path, "rb")
+        self.off, self.size, self.pos = offset, length, 0
+        self.f.seek(offset)
+
+    def read(self, n: int) -> bytes:
+        n = min(n, self.size - self.pos)
+        if n <= 0:
+            return b""
+        b = self.f.read(n)
+        self.pos += len(b)
+        return b
+
+    def seek(self, pos: int) -> int:
+        self.pos = max(0, min(pos, self.size))
+        self.f.seek(self.off + self.pos)
+        return self.pos
+
+    def close(self):
+        self.f.close()
+
+    def cancel(self):
+        pass
+
+
+def slice_url(engine: "Engine", path: str, offset: int, length: int) -> str:
+    key = f"{abs(hash((path, offset, length))):x}"
+    engine.slices[key] = (path, offset, length)
+    return f"lumenslice://{key}"
+
+
 class Engine(QObject):
     """Thread model (important for a stall-free 60 fps):
 
@@ -124,6 +158,31 @@ class Engine(QObject):
             self.run_async(lambda: self.governor.reset_counters(self._drops()))
             self.loaded.emit("")
 
+        # DVD segments arrive through a custom protocol fed by libdvdnav
+        self.dvd = None
+
+        @self.m.register_stream_protocol("lumendvd")
+        def _open_dvd(uri):
+            from .dvd import DVDStream
+            sess = self.dvd
+            try:
+                gen = int(uri.split("://", 1)[1])
+            except ValueError as e:
+                raise ValueError("bad dvd uri") from e
+            if sess is None or sess.closed or gen != sess.gen:
+                raise ValueError("stale dvd segment")
+            return DVDStream(sess, gen)
+
+        # byte ranges inside other files (embedded videos), played in place
+        self.slices: dict[str, tuple[str, int, int]] = {}
+
+        @self.m.register_stream_protocol("lumenslice")
+        def _open_slice(uri):
+            key = uri.split("://", 1)[1]
+            if key not in self.slices:
+                raise ValueError("unknown slice")
+            return SliceStream(*self.slices[key])
+
         self._jobs: queue.Queue = queue.Queue()
         self.reconfigs = 0
         self._alive = True
@@ -181,11 +240,16 @@ class Engine(QObject):
         self.run_async(lambda: self.m.command(*args))
 
     def _on_log(self, level, component, message):
+        # DVD segments start on VOBU boundaries, which can split an AC-3/LPCM
+        # frame across packs; the decoder drops that first partial frame
+        # (exactly what hardware players do).  It's expected, not an error.
+        if self.dvd is not None and component == "ad" and "Error decoding audio" in message:
+            level = "v"
         self.log.emit(level, f"[{component}] {message.strip()}")
 
     # ---- transport (all non-blocking) ----------------------------------------
     def open(self, path: str, vid: int | None = None, aid: int | None = None,
-             sid: int | None = None, start: float | None = None) -> None:
+             sid: int | None = None, start: float | None = None, extra: list[tuple[str, str]] | None = None) -> None:
         opts = {}
         if vid is not None:
             opts["vid"] = str(vid)
@@ -194,11 +258,18 @@ class Engine(QObject):
         opts["sid"] = str(sid) if sid is not None else "no"
         if start:
             opts["start"] = f"{start:.3f}"
-        o = ",".join(f"{k}={v}" for k, v in opts.items())
+        items = [f"{k}={v}" for k, v in opts.items()]
+        # arbitrary values (URLs, headers) use mpv's %bytes% quoting so commas etc. survive
+        items += [f"{k}=%{len(v.encode())}%{v}" for k, v in (extra or [])]
+        self.open_url(path, ",".join(items))
+
+    def open_url(self, url: str, options: str = ""):
+        """loadfile with raw per-file options (works on old and new mpv)."""
+        self.reconfigs += 1      # arm the surface's GL-error drain now, on the GUI thread (no race)
         if self._loadfile_has_index:          # mpv ≥ 0.38: url flags index options
-            self._cmd("loadfile", path, "replace", -1, o)
+            self._cmd("loadfile", url, "replace", -1, options)
         else:
-            self._cmd("loadfile", path, "replace", o)
+            self._cmd("loadfile", url, "replace", options)
         self._set("pause", False)
 
     def toggle_pause(self):
