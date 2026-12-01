@@ -41,6 +41,7 @@ RSI_MIN, RSI_MAX = 50, 75
 COOLDOWN_MIN = 120
 MAX_TRADES_PER_DAY = 4
 KILL_SWITCH_PCT = 0.70
+MIN_START_EQUITY = 10.0     # don't start until at least this much is in the account
 CASH_BUFFER = 0.02          # leave 2% USD so fees never cause a rejected order
 MAKER_WAIT_SEC = 90
 COMMIT_EVERY_MIN = 30
@@ -251,7 +252,15 @@ def tick(ex: Exchange, st: dict, last: dict) -> None:
     px = ex.prices()
     bal = ex.balances()
     eq = equity_usd(bal, px)
-    st.setdefault("start_equity", eq)
+    if not st.get("start_equity"):
+        if eq < MIN_START_EQUITY:
+            if time.time() - last.get("wait_log", 0) > 15 * 60:
+                seen = {k: round(v, 6) for k, v in bal.items() if v > 0}
+                log(f"Waiting for funds: equity=${eq:.2f}. Nonzero balances seen: {seen or 'none'}")
+                last["wait_log"] = time.time()
+            return
+        st["start_equity"] = eq
+        log(f"Funds detected. Starting equity set to ${eq:.2f}")
     st.setdefault("start_time", now().isoformat())
     today = now().date().isoformat()
     pos = st.get("position")
