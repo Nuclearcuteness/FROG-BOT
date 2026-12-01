@@ -1,4 +1,0 @@
-__pycache__/
-*.pyc
-cdp_api_key*.json
-.env
