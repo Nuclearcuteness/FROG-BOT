@@ -42,6 +42,7 @@ COOLDOWN_MIN = 120
 MAX_TRADES_PER_DAY = 4
 KILL_SWITCH_PCT = 0.70
 MIN_START_EQUITY = 10.0     # don't start until at least this much is in the account
+END_AT = datetime.fromisoformat(os.getenv("END_AT", "2026-12-31T23:00:00-06:00"))  # sell everything + stop
 CASH_BUFFER = 0.02          # leave 2% USD so fees never cause a rejected order
 MAKER_WAIT_SEC = 90
 COMMIT_EVERY_MIN = 30
@@ -283,13 +284,16 @@ def tick(ex: Exchange, st: dict, last: dict) -> None:
         })
         last["equity_log"] = time.time()
 
-    # Kill switch
-    if eq < st["start_equity"] * KILL_SWITCH_PCT and not st.get("halted"):
-        log(f"KILL SWITCH: equity ${eq:.2f} < {KILL_SWITCH_PCT:.0%} of ${st['start_equity']:.2f}")
+    # End of experiment, or kill switch
+    ended = now() >= END_AT
+    if not st.get("halted") and (ended or eq < st["start_equity"] * KILL_SWITCH_PCT):
+        reason = "experiment_end" if ended else "kill_switch"
+        log(f"{reason.upper()}: equity ${eq:.2f}, start ${st['start_equity']:.2f}. Selling everything and stopping.")
         if pos and not DRY_RUN:
             res = ex.sell(pos["product"], bal.get(pos["product"].split("-")[0], pos["size"]), None)
-            record_trade("SELL", pos["product"], res, "kill_switch")
-        st["position"], st["halted"] = None, True
+            record_trade("SELL", pos["product"], res, reason)
+        st["position"], st["halted"], st["halt_reason"] = None, True, reason
+        last["force_commit"] = True
         return
     if st.get("halted"):
         return
