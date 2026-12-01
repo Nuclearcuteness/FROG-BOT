@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumen-player"
+version = "0.1.0"
+description = "A sleek video player that traces every file down to its raw metadata and plays the best-quality streams."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["PySide6>=6.6", "python-mpv>=1.0.6", "av>=12.0"]
+
+[project.scripts]
+lumen = "lumen.__main__:main"
+
+[tool.setuptools]
+packages = ["lumen", "lumen.ui"]
