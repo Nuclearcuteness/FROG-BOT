@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/miruro_bg"/>
+    <item
+        android:gravity="center"
+        android:drawable="@drawable/frogmode_launch_mark"/>
+</layer-list>

@@ -1,0 +1,92 @@
+package com.anilili.data.model;
+
+import kotlinx.serialization.KSerializer;
+import kotlinx.serialization.descriptors.SerialDescriptor;
+import kotlinx.serialization.encoding.Decoder;
+import kotlinx.serialization.encoding.Encoder;
+import p041E6.InterfaceC0904c;
+import p195W6.AbstractC5444k;
+import p333m0.AbstractC10108l;
+import p383r7.C10809e;
+import p406u7.InterfaceC11321a;
+import p406u7.InterfaceC11322b;
+import p414v7.AbstractC11572P;
+import p414v7.AbstractC11581Z;
+import p414v7.C11574S;
+import p414v7.C11589d0;
+import p414v7.InterfaceC11625z;
+
+@InterfaceC0904c
+/* loaded from: classes.dex */
+public /* synthetic */ class MediaRelationEdge$$serializer implements InterfaceC11625z {
+    public static final int $stable;
+    public static final MediaRelationEdge$$serializer INSTANCE;
+    private static final SerialDescriptor descriptor;
+
+    static {
+        MediaRelationEdge$$serializer mediaRelationEdge$$serializer = new MediaRelationEdge$$serializer();
+        INSTANCE = mediaRelationEdge$$serializer;
+        $stable = 8;
+        C11574S c11574s = new C11574S("com.anilili.data.model.MediaRelationEdge", mediaRelationEdge$$serializer, 2);
+        c11574s.m18855m("relationType", true);
+        c11574s.m18855m("node", true);
+        descriptor = c11574s;
+    }
+
+    private MediaRelationEdge$$serializer() {
+    }
+
+    @Override // p414v7.InterfaceC11625z
+    public final KSerializer[] childSerializers() {
+        return new KSerializer[]{AbstractC10108l.m16126e0(C11589d0.f49223a), AbstractC10108l.m16126e0(Media$$serializer.INSTANCE)};
+    }
+
+    @Override // kotlinx.serialization.KSerializer
+    public final MediaRelationEdge deserialize(Decoder decoder) {
+        AbstractC5444k.m9028h(decoder, "decoder");
+        SerialDescriptor serialDescriptor = descriptor;
+        InterfaceC11321a mo15789a = decoder.mo15789a(serialDescriptor);
+        AbstractC11581Z abstractC11581Z = null;
+        String str = null;
+        Media media = null;
+        boolean z8 = true;
+        int i8 = 0;
+        while (z8) {
+            int mo18536n = mo15789a.mo18536n(serialDescriptor);
+            if (mo18536n == -1) {
+                z8 = false;
+            } else if (mo18536n == 0) {
+                str = (String) mo15789a.mo16093q(serialDescriptor, 0, C11589d0.f49223a, str);
+                i8 |= 1;
+            } else {
+                if (mo18536n != 1) {
+                    throw new C10809e(mo18536n);
+                }
+                media = (Media) mo15789a.mo16093q(serialDescriptor, 1, Media$$serializer.INSTANCE, media);
+                i8 |= 2;
+            }
+        }
+        mo15789a.mo16087b(serialDescriptor);
+        return new MediaRelationEdge(i8, str, media, abstractC11581Z);
+    }
+
+    @Override // kotlinx.serialization.KSerializer
+    public final SerialDescriptor getDescriptor() {
+        return descriptor;
+    }
+
+    @Override // kotlinx.serialization.KSerializer
+    public final void serialize(Encoder encoder, MediaRelationEdge mediaRelationEdge) {
+        AbstractC5444k.m9028h(encoder, "encoder");
+        AbstractC5444k.m9028h(mediaRelationEdge, "value");
+        SerialDescriptor serialDescriptor = descriptor;
+        InterfaceC11322b mo15800a = encoder.mo15800a(serialDescriptor);
+        MediaRelationEdge.write$Self$app_mobileRelease(mediaRelationEdge, mo15800a, serialDescriptor);
+        mo15800a.mo16153b(serialDescriptor);
+    }
+
+    @Override // p414v7.InterfaceC11625z
+    public KSerializer[] typeParametersSerializers() {
+        return AbstractC11572P.f49193b;
+    }
+}

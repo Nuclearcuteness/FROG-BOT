@@ -1,0 +1,6 @@
+Public artist account names are derived from the MusicBrainz artist database and Wikidata's Bandcamp profile identifiers (P3283), distributed under CC0 1.0. FrogMode uses these names to find recordings on the originating artist's page.
+
+https://musicbrainz.org/doc/MusicBrainz_Database/Download
+https://www.wikidata.org/wiki/Property:P3283
+https://creativecommons.org/publicdomain/zero/1.0/
+

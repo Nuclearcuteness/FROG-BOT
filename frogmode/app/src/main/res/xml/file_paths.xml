@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/"/>
+    <cache-path
+        name="app-updates"
+        path="app-updates/"/>
+    <files-path
+        name="download-subtitles"
+        path="episode-download-subtitles/"/>
+    <cache-path
+        name="imported-subtitles"
+        path="external-subtitles/"/>
+</paths>
