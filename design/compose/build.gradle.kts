@@ -8,5 +8,5 @@ android { namespace = "gel"; compileSdk = 36; defaultConfig { minSdk = 26 }; bui
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.00"))
-    implementation("androidx.compose.material3:material3"); testImplementation("androidx.compose.ui:ui-test-junit4"); debugImplementation("androidx.compose.ui:ui-test-manifest"); testImplementation("org.robolectric:robolectric:4.14.1"); testImplementation("junit:junit:4.13.2"); implementation("androidx.activity:activity-compose"); implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material3:material3"); testImplementation("androidx.compose.ui:ui-test-junit4"); debugImplementation("androidx.compose.ui:ui-test-manifest"); testImplementation("org.robolectric:robolectric:4.14.1"); testImplementation("junit:junit:4.13.2"); implementation("androidx.activity:activity-compose"); implementation("androidx.compose.material:material-icons-extended")
 }
