@@ -69,6 +69,7 @@ android {
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
             it.systemProperty("lumen.samples", rootProject.projectDir.resolve("../tests/samples").absolutePath)
             it.maxHeapSize = "2g"
+            it.systemProperty("java.library.path", rootProject.projectDir.resolve("core/native/linux-x86_64").absolutePath)
         }
     }
     lint { abortOnError = true; checkReleaseBuilds = true; disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi") }

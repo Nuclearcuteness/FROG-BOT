@@ -117,3 +117,25 @@ Other fixtures:
 - `tests/web_fixture.py` serves pages with embedded players and decoy ads, plus VOD and **live** HLS with stitched ad breaks. It logs every request, so the tests can prove that no ad segment was ever fetched.
 
 **Testing note:** the GUI suites run in a container with no GPU (Mesa llvmpipe software GL). There, mpv's own GPU renderer occasionally presents a black or half-field frame at high resolutions. Plain mpv, with none of Lumen's code, does the same on that machine (0 of 8 runs correct). It isn't present on real GPUs.
+
+## Android (`android/`)
+
+A native Kotlin port of Lumen, built on libmpv (mpv 0.41 / FFmpeg 8.1).
+
+- MediaCodec hardware decoding with a zero-copy `mediacodec_embed` tier (also used for HDR), `Surface.setFrameRate` refresh-rate matching and an adaptive quality governor.
+- Embedded-video carving (MP4, MKV/WebM, AVI, FLV, ASF, Ogg, TS, MPEG-PS, MXF), ZIP and PDF members, raw elementary-stream extraction.
+- Ad blocking: host/path filter, HLS ad-break stripping proxy, SponsorBlock, comskip EDL.
+- DVD menus: libdvdread 6.1.3 + libdvdnav 6.1.1 compiled with the NDK into `liblumendvd.so` (`dvd-native/build.sh`), streamed to mpv as MPEG-PS segments over an OS pipe. ISOs opened through the system picker work without a storage permission.
+- Gestures, inspector, picture-in-picture, Android TV / D-pad, per-ABI APKs (16 KB page aligned).
+
+Build:
+
+```sh
+cd android
+dvd-native/build.sh            # optional: rebuilds the JNI libraries (needs NDK r28)
+./gradlew :core:test :app:testDebugUnitTest lint assembleRelease
+```
+
+Release signing reads `LUMEN_STORE_FILE`, `LUMEN_STORE_PASSWORD`, `LUMEN_KEY_ALIAS`, `LUMEN_KEY_PASSWORD`.
+
+Tested with JVM tests (core, including real libdvdnav on an authored ISO) and Robolectric (app). It has not been run on a physical device or emulator.

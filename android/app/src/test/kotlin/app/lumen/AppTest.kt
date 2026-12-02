@@ -48,7 +48,24 @@ class FakePlayer : Player {
     override fun resize(w: Int, h: Int) {}
     override fun detach() {}
     override fun setZeroCopy(on: Boolean) { zc = on }
-    override fun load(url: String, options: Map<String, String>) { loads += url to options }
+    val drained = java.util.concurrent.atomic.AtomicLong()
+    val pipes = java.util.concurrent.ConcurrentHashMap<String, java.io.InputStream>()
+    private val pipeNo = java.util.concurrent.atomic.AtomicInteger()
+
+    /** In-memory stand-in for the OS pipe (Robolectric can't detach real fds). */
+    fun pipe(): Pair<String, java.io.OutputStream> {
+        val i = java.io.PipedInputStream(1 shl 16); val o = java.io.PipedOutputStream(i)
+        val url = "fdclose://test-${pipeNo.incrementAndGet()}"
+        pipes[url] = i
+        return url to o
+    }
+    override fun load(url: String, options: Map<String, String>) {
+        loads += url to options
+        // like mpv's demuxer: read a DVD segment's pipe to its end
+        pipes.remove(url)?.let { input ->
+            Thread { runCatching { input.use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; drained.addAndGet(n.toLong()) } } } }.start()
+        }
+    }
     override fun cmd(vararg a: String) = Result.success(Unit)
     override fun seek(t: Double, exact: Boolean): Result<Unit> { seeks += t; return Result.success(Unit) }
     override fun seekRel(d: Double): Result<Unit> { rel += d; return Result.success(Unit) }
@@ -96,6 +113,7 @@ class PlayerActivityTest {
 
     @Before fun setUp() {
         fake = FakePlayer(); Player.factory = { fake }
+        DvdController.pipes = DvdController.Pipes { fake.pipe() }
         org.robolectric.shadows.ShadowLog.stream = System.out
         // Robolectric's paused clock never advances, so running animators would never end;
         // scale 0 = the "animations off" setting users can pick (the app must work with it).
@@ -205,7 +223,48 @@ class PlayerActivityTest {
         until { a.findViewByText("Media DNA") != null }
     }
 
+    @Test fun dvdMenuPlaysThroughPipeAndTouchNavigates() {
+        val iso = sample("dvd/menu_test.iso")
+        val a = launch(Uri.fromFile(iso))
+        until { fake.loads.isNotEmpty() }
+        val (url, opts) = fake.loads[0]
+        assertTrue(url, url.startsWith("fdclose://"))                         // segment streamed through a pipe
+        assertEquals("mpeg", opts["demuxer-lavf-format"])
+        val overlay = a.window.decorView.findViewsOfType(DvdHighlights::class.java).single()
+        until { overlay.visibility == View.VISIBLE && overlay.buttons.size == 2 }
+        assertTrue("menu bytes flowed to the player", fake.drained.get() > 50_000)
+        assertNotNull(a.findViewByText("DVD-Video"))
+        // tap the centre of button 2 (380..560 × 300..360 in DVD pixels) → title 2 starts as a new segment
+        // the overlay just became visible: run the layout pass the next frame would do
+        a.window.decorView.let { d ->
+            d.measure(View.MeasureSpec.makeMeasureSpec(d.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(d.height, View.MeasureSpec.EXACTLY))
+            d.layout(d.left, d.top, d.right, d.bottom)
+        }
+        val gestureLayer = a.window.decorView.findViewWithTag<View>("lumen-gestures")
+        assertEquals("gesture layer and overlay share geometry", overlay.width, gestureLayer.width)
+        val r = overlay.videoRect()
+        val x = r.left + (470f / 720f) * r.width(); val y = r.top + (330f / 480f) * r.height()
+        val now = SystemClock.uptimeMillis()
+        gestureLayer.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0))
+        gestureLayer.dispatchTouchEvent(MotionEvent.obtain(now, now + 30, MotionEvent.ACTION_UP, x, y, 0))
+        until { fake.loads.size >= 2 }
+        assertTrue(fake.loads[1].first.startsWith("fdclose://"))
+        until { a.findViewByText("Title 2") != null }
+        // remote "menu" key → root menu from wherever the VM is: a new segment starts
+        // (chapter skipping is covered deterministically in core DvdTest; this fake drains
+        // faster than real time, so the title has already ended here)
+        val loadsBefore = fake.loads.size
+        a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU))
+        until { fake.loads.size > loadsBefore }
+    }
+
     private fun createTempDirSafe(): File = kotlin.io.path.createTempDirectory("lumen").toFile()
+}
+
+fun <T : View> View.findViewsOfType(c: Class<T>): List<T> {
+    val out = ArrayList<T>()
+    fun walk(v: View) { if (c.isInstance(v)) out += c.cast(v)!!; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+    walk(this); return out
 }
 
 /** Depth-first search for a TextView whose text contains [t]. */

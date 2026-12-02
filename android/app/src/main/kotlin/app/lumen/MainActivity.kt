@@ -216,7 +216,9 @@ class MainActivity : Activity() {
     private fun play(uri: Uri) = startActivity(Intent(this, PlayerActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri))
 
     private fun pickFile() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
-    private fun pickDvd() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), DVD)
+    /** DVDs on Android are disc images: pick the .iso (menus play straight from it, no copying). */
+    private fun pickDvd() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/x-iso9660-image", "application/octet-stream")), DVD)
 
     @Deprecated("SAF") override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)

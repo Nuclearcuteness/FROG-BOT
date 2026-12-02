@@ -85,9 +85,11 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
+class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdController.Host {
     private lateinit var app: LumenApp
     private lateinit var mpv: Player
+    private lateinit var dvd: DvdController
+    private lateinit var dvdMenuBtn: IconButton
     private val ui = Handler(Looper.getMainLooper())
     private val bg = Executors.newFixedThreadPool(3) { r -> Thread(r, "lumen-bg").apply { isDaemon = true } }
     private lateinit var audio: AudioManager
@@ -153,6 +155,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         immersive()
         mpv = Player.factory(this).also { it.addListener(this) }
+        dvd = DvdController(mpv, this)
         buildUi()
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, ui)
@@ -191,7 +194,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
         dvdLayer = DvdHighlights(this).apply { visibility = View.GONE }
         root.addView(dvdLayer, FrameLayout.LayoutParams(-1, -1))
 
-        val gestures = View(this)
+        val gestures = View(this).apply { tag = "lumen-gestures" }
         root.addView(gestures, FrameLayout.LayoutParams(-1, -1))
         setupGestures(gestures)
 
@@ -207,6 +210,8 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
         badgeView = text(12f)
         titles.addView(titleView); titles.addView(badgeView)
         top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        dvdMenuBtn = button("dvdmenu", 40f) { dvd.session?.menuCall() }.apply { visibility = View.GONE; contentDescription = "DVD menu" }
+        top.addView(dvdMenuBtn)
         top.addView(button("info", 40f) { toggleInspector() })
         top.addView(button("tracks", 40f) { tracksMenu(it) })
         top.addView(button("menu", 40f) { moreMenu(it) })
@@ -289,6 +294,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
         current = uri; webSource = null; alternatives = emptyList(); altIndex = 0; extraOpts = emptyMap()
         skips = emptyList(); skipper.ranges = emptyList(); seekBar.skipRanges = emptyList(); seekBar.chapters = emptyList()
         dvdLayer.visibility = View.GONE
+        if (dvd.active) { dvd.close(); dvdMenuBtn.visibility = View.GONE }
         pfd?.close(); pfd = null; localPath = null
         displayTitle = uri.lastPathSegment?.substringAfterLast('/') ?: uri.toString()
         when (uri.scheme) {
@@ -309,6 +315,11 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
     /** Local file: play it, unless it's a document/archive/blob – then play the best video inside it. */
     private fun prepareLocal(path: String) {
         android.util.Log.d("lumen", "prepareLocal $path")
+        val name = displayTitle.lowercase()
+        if (name.endsWith(".iso") || name.endsWith(".img") || name == "video_ts.ifo" || path.endsWith("/VIDEO_TS")) {
+            val dir = if (name == "video_ts.ifo" && !path.startsWith("/proc/")) java.io.File(path).parent ?: path else path
+            if (dvd.open(dir)) return                         // a DVD: menus and all
+        }
         val direct = runCatching { Carver.startsWithContainer(path) }.getOrDefault(true)
         val ext = displayTitle.substringAfterLast('.', "").lowercase()
         val docLike = !direct || ext in setOf("pdf", "zip", "docx", "pptx", "xlsx", "epub", "odt", "odp", "bin")
@@ -376,6 +387,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
     }
 
     override fun onEndFile(reason: Int) {
+        if (dvd.active) return                                 // DVD segments end at stills/jumps; the VM decides
         if (reason == Mpv.END_ERROR) {
             // couldn't play it directly: maybe it hides videos inside
             val path = localPath
@@ -388,12 +400,15 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
 
     override fun onProperty(name: String, value: Any?) {
         when (name) {
-            "time-pos" -> (value as? Double)?.let { p ->
+            "time-pos" -> (value as? Double)?.let { p0 ->
                 if (loading) return
+                val title = dvd.session?.title
+                if (dvd.active && (title == null || title.title <= 0)) return   // menus have no timeline
+                val p = if (dvd.active) dvd.clock(p0) else p0
                 pos = p; seekBar.set(pos = p); updateTime()
                 if (app.adblock.enabled) skipper.onPosition(p)?.let { r -> mpv.seek(r.end); toast("Skipped ${r.label} · ${fmtTime(r.end - r.start)}") }
             }
-            "duration" -> (value as? Double)?.let { duration = it; seekBar.set(duration = it); updateTime() }
+            "duration" -> (value as? Double)?.let { if (!dvd.active) { duration = it; seekBar.set(duration = it); updateTime() } }
             "pause" -> (value as? Boolean)?.let { isPaused = it; playBtn.icon = if (it) "play" else "pause"; updatePip(); if (it) bumpControls() }
             "demuxer-cache-time" -> (value as? Double)?.let { seekBar.set(buffered = it) }
             "paused-for-cache" -> if (value == true) toast("Buffering…", 900)
@@ -568,9 +583,12 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
 
     // ============================================================ controls ==
     private fun togglePause() { mpv.paused = !mpv.paused }
-    private fun seekBy(d: Double) { mpv.seekRel(d); toast((if (d > 0) "+" else "−") + "${abs(d).roundToInt()} s", 600) }
+    private fun seekBy(d: Double) {
+        if (dvd.active) { dvd.session?.seek(pos + d); toast((if (d > 0) "+" else "−") + "${abs(d).roundToInt()} s", 600); return }
+        mpv.seekRel(d); toast((if (d > 0) "+" else "−") + "${abs(d).roundToInt()} s", 600) }
 
     private fun onScrub(t: Double, done: Boolean) {
+        if (dvd.active) { if (done) { dvd.session?.seek(t); preview.visibility = View.GONE } ; return }
         if (done) { mpv.seek(t, exact = true); preview.visibility = View.GONE; bumpControls(); return }
         mpv.seek(t, exact = false)
         previewTxt.text = fmtTime(t, duration >= 3600) + (chapterList().lastOrNull { it.start <= t }?.let { "\n${it.title}" } ?: "")
@@ -709,14 +727,69 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controlsVisible) { togglePause(); bumpControls(); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (!controlsVisible) { bumpControls(); playBtn.requestFocus(); return true }
             KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_INFO -> { toggleInspector(); return true }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_PAGE_DOWN -> dvd.session?.let { it.nextChapter(); toast("Next chapter"); return true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_PAGE_UP -> dvd.session?.let { it.prevChapter(); toast("Previous chapter"); return true }
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DVR -> dvd.session?.let { it.menuCall(); return true }
         }
         bumpControls()
         return super.dispatchKeyEvent(e)
     }
 
-    // DVD hooks (implemented by the DVD session when a disc is open)
-    private fun dvdTap(x: Float, y: Float): Boolean = false
-    private fun dvdKey(code: Int): Boolean = false
+    // ================================================================= DVD ==
+    private fun dvdInMenu() = dvd.session?.menu?.let { it.inMenu && it.buttons.isNotEmpty() } == true
+
+    private fun dvdTap(x: Float, y: Float): Boolean {
+        if (!dvdInMenu()) { setControls(!controlsVisible); return true }
+        val (dx, dy) = dvdLayer.toDvd(x, y) ?: return true
+        val ok = dvd.session?.mouseClick(dx, dy)
+        android.util.Log.d("lumen", "dvd tap ($x,$y) → disc ($dx,$dy) activate=$ok")
+        return true
+    }
+
+    private fun dvdKey(code: Int): Boolean {
+        val s = dvd.session ?: return false
+        if (!dvdInMenu()) return false
+        return when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> s.select("up"); KeyEvent.KEYCODE_DPAD_DOWN -> s.select("down")
+            KeyEvent.KEYCODE_DPAD_LEFT -> s.select("left"); KeyEvent.KEYCODE_DPAD_RIGHT -> s.select("right")
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> s.activate()
+            else -> return false
+        }.let { true }
+    }
+
+    /** Mouse / trackpad / TV pointer hover highlights menu buttons. */
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_HOVER_MOVE && dvdInMenu())
+            dvdLayer.toDvd(e.x, e.y)?.let { (x, y) -> dvd.session?.mouseMove(x, y); return true }
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    override fun onDvdOpened(s: app.lumen.core.DvdSession) {
+        titleView.text = s.discTitle
+        dvdMenuBtn.visibility = View.VISIBLE
+        val titles = s.titles()
+        badges = listOf("DVD-Video", "${titles.size} titles", "Menus")
+        badgeView.text = badges.joinToString("  ·  ")
+        sourceTag = null
+        loading = false
+    }
+
+    override fun onDvdMenu(m: app.lumen.core.DvdSession.Menu) {
+        dvdLayer.buttons = m.buttons.map { DvdHighlights.Btn(it.n, it.x0, it.y0, it.x1, it.y1) }
+        dvdLayer.selected = m.selected; dvdLayer.frameW = m.width; dvdLayer.frameH = m.height; dvdLayer.aspect = m.aspect
+        dvdLayer.visibility = if (m.inMenu && m.buttons.isNotEmpty()) View.VISIBLE else View.GONE
+        dvdLayer.invalidate()
+        if (m.inMenu) { timeView.text = "DVD menu"; seekBar.set(pos = 0.0, duration = 0.0); bumpControls() }
+    }
+
+    override fun onDvdTitle(t: app.lumen.core.DvdSession.Title) {
+        if (t.title <= 0) return
+        duration = t.duration
+        seekBar.set(duration = t.duration)
+        seekBar.chapters = t.chapterStarts.drop(1)
+        badgeView.text = "DVD-Video  ·  Title ${t.title}/${t.titles}  ·  Chapter ${t.chapter}"
+        updateTime()
+    }
 
     // ============================================================== menus ==
     private fun tracksMenu(anchor: View) {
@@ -728,6 +801,20 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
             val sub = m.menu.addSubMenu(label)
             if (kind == "sub") sub.add("Off").setOnMenuItemClickListener { mpv.set("sid", "no"); true }
             for (t in list) sub.add((if (t.selected) "● " else "") + t.label).setOnMenuItemClickListener { mpv.set(prop, t.id.toString()); toast("$label: ${t.label}"); true }
+        }
+        dvd.session?.let { s ->
+            val t = s.title
+            if (t.title > 0 && t.chapterStarts.isNotEmpty()) {
+                val sub = m.menu.addSubMenu("Chapters")
+                t.chapterStarts.forEachIndexed { i, start ->
+                    sub.add((if (i + 1 == t.chapter) "● " else "") + "Chapter ${i + 1}  ·  ${fmtTime(start)}")
+                        .setOnMenuItemClickListener { s.playTitle(t.title, i + 1); true }
+                }
+            }
+            val titles = m.menu.addSubMenu("DVD titles")
+            for ((n, dur, ch) in s.titles()) titles.add((if (n == t.title) "● " else "") + "Title $n  ·  ${fmtTime(dur, true)}  ·  $ch ch")
+                .setOnMenuItemClickListener { s.playTitle(n); true }
+            m.menu.add("DVD menu").setOnMenuItemClickListener { s.menuCall(); true }
         }
         if (alternatives.size > 1) {
             val sub = m.menu.addSubMenu(if (alternatives.first() is Embedded) "Embedded videos" else "Videos on this page")
@@ -870,6 +957,11 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
             mpv.str("video-params/pixelformat")?.let { pf -> "Pixels  $pf · ${mpv.str("video-params/colormatrix")} · ${mpv.str("video-params/primaries")}/${mpv.str("video-params/gamma")}" },
             mpv.str("video-params/sig-peak")?.toDoubleOrNull()?.takeIf { it > 1 }?.let { "HDR peak  ${(it * 203).roundToInt()} nits" },
         ).joinToString("\n")))
+        dvd.session?.let { s ->
+            b.addView(section("DVD titles"))
+            for ((t, dur, ch) in s.titles())
+                b.addView(card("Title $t", "${fmtTime(dur, true)} · $ch chapters", s.title.title == t) { s.playTitle(t) })
+        }
         if (alternatives.size > 1 || alternatives.firstOrNull() is Embedded) {
             b.addView(section(if (alternatives.first() is Embedded) "Embedded videos · ${alternatives.size}" else "Videos on this page · ${alternatives.size}"))
             alternatives.forEachIndexed { i, a ->
@@ -960,6 +1052,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
         audioFocus?.let { audio.abandonAudioFocusRequest(it) }
         proxy?.close()
+        dvd.close()
         mpv.destroy()
         pfd?.close()
         bg.shutdownNow()
