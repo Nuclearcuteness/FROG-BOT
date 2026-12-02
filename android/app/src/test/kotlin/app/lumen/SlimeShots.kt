@@ -46,7 +46,7 @@ class SlimeShots {
         android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
         org.robolectric.shadows.ShadowChoreographer.setPaused(true)
     }
-    @After fun tearDown() { controllers.forEach { runCatching { it.pause().stop().destroy() } }; Player.factory = { Mpv(it) } }
+    @After fun tearDown() { controllers.forEach { runCatching { it.pause().stop().destroy() } }; Player.factory = { Mpv(it) }; Theme.setGoo(Theme.DEFAULT_HUE, Theme.DEFAULT_SAT) }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
     private fun save(a: Activity, name: String): Bitmap {
@@ -76,9 +76,9 @@ class SlimeShots {
         for (t in listOf(0f, .8f, 1.6f, 2.4f, 3.2f)) r3.addView(SlimeLoader(a).apply { frozenTime = t }, LinearLayout.LayoutParams(a.dp(96f).toInt(), a.dp(96f).toInt()))
 
         val r4 = row()
-        r4.addView(android.widget.TextView(a).apply { text = "Active track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x2E8CF7B8, Theme.GOO, a.dp(2f)) })
+        r4.addView(android.widget.TextView(a).apply { text = "Active track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), { app.lumen.ui.withAlpha(Theme.GOO, .18f) }, { Theme.GOO }, a.dp(2f)) })
         r4.addView(View(a), LinearLayout.LayoutParams(a.dp(12f).toInt(), 1))
-        r4.addView(android.widget.TextView(a).apply { text = "Other track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x16BFFFD8, 0x26BFFFD8, a.dp(1f)) })
+        r4.addView(android.widget.TextView(a).apply { text = "Other track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), { app.lumen.ui.withAlpha(Theme.GLINT, .09f) }, { app.lumen.ui.withAlpha(Theme.GLINT, .15f) }, a.dp(1f)) })
         r4.addView(View(a), LinearLayout.LayoutParams(a.dp(12f).toInt(), 1))
         val pill = Pill(a); r4.addView(pill)
 
@@ -133,5 +133,32 @@ class SlimeShots {
         app.remember("file:///sdcard/Download/paper-comets.iso", "Paper Comets DVD")
         val a = Robolectric.buildActivity(MainActivity::class.java).also { controllers += it }.setup().get()
         save(a, "library-empty")
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+    fun colourWheelRetintsLive() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).also { controllers += it }.setup().get()
+        idle()
+        a.window.decorView.findViewsOfType(IconButton::class.java).first { it.contentDescription == "Goo colour" }.performClick()
+        idle()
+        val d = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        val decor = d.window!!.decorView
+        val wheel = decor.findViewsOfType(app.lumen.ui.ColorWheel::class.java).single()
+        // drag to bubblegum: 330°, fairly vivid
+        val r = minOf(wheel.width, wheel.height) / 2f - a.dp(19f)
+        val ang = Math.toRadians(330.0)
+        val x = wheel.width / 2f + (Math.cos(ang) * r * .6).toFloat(); val y = wheel.height / 2f + (Math.sin(ang) * r * .6).toFloat()
+        val t0 = SystemClock.uptimeMillis()
+        wheel.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x, y, 0))
+        wheel.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 30, MotionEvent.ACTION_UP, x, y, 0))
+        assertEquals(330f, Theme.hue, 1.5f)
+        assertEquals(.6f, Theme.sat, .02f)
+        idle()
+        val b = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888); decor.draw(Canvas(b))
+        File(out, "goo-picker.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        decor.findViewsOfType(android.widget.TextView::class.java).first { it.text == "Use colour" }.performClick()
+        idle()
+        assertEquals(330f, LumenApp.of(a).prefs.getFloat("goo_hue", 0f), 1.5f)            // remembered for next launch
+        save(a, "library-bubblegum")
     }
 }

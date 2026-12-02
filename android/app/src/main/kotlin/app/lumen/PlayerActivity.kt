@@ -81,6 +81,8 @@ import app.lumen.ui.UI_BOLD
 import app.lumen.ui.UI_FONT
 import app.lumen.ui.dp
 import app.lumen.ui.fmtTime
+import app.lumen.ui.showGooPicker
+import app.lumen.ui.withAlpha
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -268,7 +270,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         root.addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(76f).toInt() })
 
         // Media DNA inspector (slides over the right side)
-        inspector = ScrollView(this).apply { background = GooDrawable(0f, 0xF20A1619.toInt(), rimWidth = dp(1.5f)); visibility = View.GONE; isFillViewport = true }
+        inspector = ScrollView(this).apply { background = GooDrawable(0f, { Theme.hsv(Theme.pondHue, .6f, .09f, .95f) }, rimWidth = dp(1.5f)); visibility = View.GONE; isFillViewport = true }
         inspectorBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(24f).toInt()) }
         inspector.addView(inspectorBody)
         graph = FrameGraph(this)
@@ -866,6 +868,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             toast("Ad blocking ${if (app.adblock.enabled) "on" else "off"}"); true }
         m.menu.add((if (app.prefs.getBoolean("hdr_passthrough", true)) "● " else "○ ") + "Native HDR output").setOnMenuItemClickListener {
             app.prefs.edit { putBoolean("hdr_passthrough", !app.prefs.getBoolean("hdr_passthrough", true)) }; true }
+        m.menu.add("Goo colour…").setOnMenuItemClickListener { showGooPicker(this); true }
         m.menu.add("Screenshot (full resolution)").setOnMenuItemClickListener { screenshot(); true }
         m.show()
     }
@@ -948,7 +951,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private fun section(t: String) = text(11f, Theme.MUTED, bold = true).apply { text = t.uppercase(Locale.ROOT); letterSpacing = 0.08f; setPadding(0, dp(14f).toInt(), 0, dp(6f).toInt()) }
     private fun card(title: String, body: String, active: Boolean = false, onClick: (() -> Unit)? = null) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = if (active) GooDrawable(dp(14f), 0x2E8CF7B8, Theme.GOO, dp(2f)) else GooDrawable(dp(14f), 0x16BFFFD8, 0x26BFFFD8, dp(1f))
+        background = if (active) GooDrawable(dp(14f), { withAlpha(Theme.GOO, .18f) }, { Theme.GOO }, dp(2f)) else GooDrawable(dp(14f), { withAlpha(Theme.GLINT, .09f) }, { withAlpha(Theme.GLINT, .15f) }, dp(1f))
         setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
         addView(text(13f, bold = true).apply { text = title })
         if (body.isNotEmpty()) addView(text(11.5f, Theme.MUTED).apply { text = body; setPadding(0, dp(4f).toInt(), 0, 0); setLineSpacing(0f, 1.15f) })

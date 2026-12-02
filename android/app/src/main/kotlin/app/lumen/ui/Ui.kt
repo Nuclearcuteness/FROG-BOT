@@ -24,23 +24,28 @@ import kotlin.math.max
 import kotlin.math.min
 
 object Theme {
-    // Slime palette: a dark pond, one living green goo, a cool mint glint, dark ink on goo.
-    const val ACCENT = 0xFFA7F76A.toInt()      // goo
-    const val ACCENT2 = 0xFF5CE1C6.toInt()     // aqua goo (secondary / checked)
-    const val GEL_TOP = 0xFFC6FC98.toInt()
-    const val GEL_LOW = 0xFF8EE256.toInt()
-    const val SEAM = 0xFF4FA332.toInt()        // the richer, thicker lower edge
+    // Goo palette: one living goo colour (chosen on the colour wheel), its cool glints, a pond to float in.
+    const val DEFAULT_HUE = 145f
+    const val DEFAULT_SAT = .43f
+    var hue = DEFAULT_HUE; private set
+    var sat = DEFAULT_SAT; private set
+    /** Hue of the dark pond behind the goo: teal under mint, and closer to the goo's own hue the further it turns (plum under pink). */
+    var pondHue = DEFAULT_HUE + 44f; private set
+    @JvmField var GOO = 0                     // the see-through goo body
+    @JvmField var GOO_HI = 0                  // near-white highlight of the same goo
+    @JvmField var GLINT = 0
+    @JvmField var ACCENT = 0                  // richer goo for small marks (checked icons, dots)
+    @JvmField var ACCENT2 = 0
+    @JvmField var GLASS = 0                   // clear tinted goo panels: video shows through, text stays readable
+    @JvmField var EDGE = 0
+    @JvmField var BUFFER = 0
+    @JvmField var POND = intArrayOf(0, 0, 0)
+    @JvmField var POND_GLOW = 0
     const val SHOULDER = 0xFF2F6B4A.toInt()
-    const val GLINT = 0xFFBFFFD8.toInt()
-    const val GOO = 0xFF8CF7B8.toInt()         // cool mint goo: the refreshing, see-through body
-    const val GOO_HI = 0xFFE4FFF1.toInt()
     const val INK = 0xFF102012.toInt()
     const val TEXT = 0xFFECF5F0.toInt()
     const val MUTED = 0xFFA8BBB5.toInt()
-    const val GLASS = 0x940C2428.toInt()       // clear cool goo: video shows through, text stays readable
-    const val EDGE = 0x33BFFFD8
     const val TRACK = 0x3A6E8C84
-    const val BUFFER = 0x55BFFFD8
     const val GOOD = 0xFF6FE08A.toInt()
     const val WARN = 0xFFFFBE3C.toInt()
     const val BAD = 0xFFFF6B7A.toInt()
@@ -48,16 +53,56 @@ object Theme {
     val BADGES = mapOf("8K" to 0xFFFF7AB6, "4K" to 0xFFFF9466, "1440p" to 0xFFFFC266, "1080p" to 0xFFA7F76A,
         "720p" to 0xFF5CE1C6, "HDR10" to 0xFFFFDF5C, "HLG" to 0xFFFFD27A, "Dolby Vision" to 0xFFD9A8FF,
         "Dolby Atmos" to 0xFFA8D1FF, "Embedded" to 0xFF5CF2C1, "Web" to 0xFF5CE1C6, "DVD-Video" to 0xFFD9A8FF).mapValues { it.value.toInt() }
+
+    private val hsv = FloatArray(3)
+    fun hsv(h: Float, s: Float, v: Float, a: Float = 1f): Int {
+        hsv[0] = ((h % 360f) + 360f) % 360f; hsv[1] = s.coerceIn(0f, 1f); hsv[2] = v.coerceIn(0f, 1f)
+        return withAlpha(Color.HSVToColor(hsv), a)
+    }
+
+    /** The goo colour as the wheel shows it (hue, saturation at full brightness). */
+    fun gooFor(h: Float, s: Float) = hsv(h, .1f + .9f * s, .97f)
+
+    /** Re-tint everything: [h] hue in degrees, [s] wheel radius 0..1 (centre = clear, edge = vivid). */
+    fun setGoo(h: Float, s: Float) {
+        hue = h; sat = s.coerceIn(0f, 1f)
+        val gs = .1f + .9f * sat
+        val dist = abs(((h - DEFAULT_HUE) % 360f + 540f) % 360f - 180f)          // 0 at mint … 180 opposite
+        pondHue = h + 44f * (1f - dist / 180f)
+        GOO = hsv(h, gs, .97f)
+        GOO_HI = hsv(h, gs * .26f, 1f)
+        GLINT = hsv(h, gs * .58f, 1f)
+        ACCENT = hsv(h - 18f, (gs * 1.3f).coerceAtMost(1f), .97f)
+        ACCENT2 = hsv(h + 22f, (gs * 1.3f).coerceAtMost(1f), .88f)
+        GLASS = hsv(pondHue, .68f, .15f, .58f)
+        EDGE = withAlpha(GLINT, .2f)
+        BUFFER = withAlpha(GLINT, .33f)
+        POND = intArrayOf(hsv(pondHue, .74f, .21f), hsv(pondHue, .7f, .12f), hsv(pondHue, .66f, .086f))
+        POND_GLOW = hsv(h + 22f, .6f, .88f, .3f)
+    }
+
+    init { setGoo(DEFAULT_HUE, DEFAULT_SAT) }
 }
 
 /** Cool pond backdrop: deep teal water lit from the top-left, so clear goo has colour to show through. */
 fun pondBackground(): android.graphics.drawable.Drawable = android.graphics.drawable.LayerDrawable(arrayOf(
-    android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0xFF0E3036.toInt(), 0xFF0A1E23.toInt(), 0xFF071216.toInt())),
+    android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, Theme.POND),
     android.graphics.drawable.GradientDrawable().apply {
         gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT; setGradientCenter(.15f, .05f); gradientRadius = 1400f
-        colors = intArrayOf(0x4D5CE1C6, 0x0F5CE1C6, 0x00000000)
+        colors = intArrayOf(Theme.POND_GLOW, withAlpha(Theme.POND_GLOW, .06f), 0)
     }))
+
+/** A view whose goo follows [Theme]: [retint] rebuilds its shaders from the current colours. */
+interface Tinted { fun retint() }
+
+/** Re-tint a whole view tree in place (live colour-wheel changes; no activity restart, playback untouched). */
+fun View.retintTree() {
+    if (this is Tinted) retint()
+    (background as? GooDrawable)?.retint()
+    if (this is android.widget.AbsListView) (selector as? GooDrawable)?.retint()
+    if (this is android.view.ViewGroup) for (i in 0 until childCount) getChildAt(i).retintTree()
+    invalidate()
+}
 
 fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
 fun Context.dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
@@ -244,13 +289,13 @@ class GooBody(private val view: View, private val n: Int = 40) {
  * rim catching the light, and one feathered specular highlight.  No contact shadow –
  * only a faint even halo so it reads over bright video.
  */
-class GooMaterial(private val tint: Int = Theme.GOO, private val center: Float = .1f, private val edge: Float = .48f,
+class GooMaterial(private val tintOf: () -> Int = { Theme.GOO }, private val center: Float = .1f, private val edge: Float = .48f,
                   private val causticAlpha: Float = .5f, private val rimDp: Float = 1.3f, private val halo: Float = .0f,
                   private val edgeLight: Float = .5f, private val bubbles: Boolean = false) {
     private val exit = Paint(Paint.ANTI_ALIAS_FLAG)
     private val exitOval = RectF()
     private val bubbleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.WHITE, .1f) }
-    private val bubbleRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = withAlpha(Theme.GOO_HI, .55f) }
+    private val bubbleRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val bubbleDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.WHITE, .85f) }
     private val bub = FloatArray(9)          // x, y, r for three suspended bubbles
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -262,7 +307,12 @@ class GooMaterial(private val tint: Int = Theme.GOO, private val center: Float =
     private val specOval = RectF(); private val sheenOval = RectF(); private val glowRect = RectF()
     private var glowR = 0f
 
+    private var lv: View? = null; private val lb = RectF()
+    /** Rebuild with the current tint (after a colour change). */
+    fun relayout() { lv?.let { layout(it, lb.left, lb.top, lb.right, lb.bottom) } }
+
     fun layout(view: View, l: Float, t: Float, r: Float, b: Float) {
+        lv = view; lb.set(l, t, r, b); val tint = tintOf()
         val w = r - l; val h = b - t; val cx = (l + r) / 2; val cy = (t + b) / 2; val m = min(w, h)
         // fresnel: thin and clear in the middle, thicker and lit at the edge
         body.shader = RadialGradient(cx - w * .08f, cy - h * .1f, max(w, h) * .6f,
@@ -288,7 +338,7 @@ class GooMaterial(private val tint: Int = Theme.GOO, private val center: Float =
             .also { val k = Matrix(); k.setScale(1f, exitOval.height() / exitOval.width(), exitOval.centerX(), exitOval.centerY()); it.setLocalMatrix(k) }
         val bs = floatArrayOf(.62f, .4f, .055f, .7f, .56f, .035f, .45f, .66f, .025f)
         for (i in 0 until 3) { bub[i * 3] = l + w * bs[i * 3]; bub[i * 3 + 1] = t + h * bs[i * 3 + 1]; bub[i * 3 + 2] = max(view.dp(1.2f), m * bs[i * 3 + 2]) }
-        bubbleRim.strokeWidth = max(1f, view.dp(.8f))
+        bubbleRim.strokeWidth = max(1f, view.dp(.8f)); bubbleRim.color = withAlpha(Theme.GOO_HI, .55f)
         glowR = m * .5f + view.dp(10f)
         glowRect.set(l - view.dp(10f), t - view.dp(10f), r + view.dp(10f), b + view.dp(10f))
         glow.shader = RadialGradient(cx, cy, max(w, h) / 2 + view.dp(10f), intArrayOf(withAlpha(Color.BLACK, halo), withAlpha(Color.BLACK, halo), 0),
@@ -313,8 +363,9 @@ class GooMaterial(private val tint: Int = Theme.GOO, private val center: Float =
 }
 
 /** Static goo-glass surface for panels, sheets, chips and cards: translucent tint, lit rim, inner sheen. */
-class GooDrawable(private val radius: Float, private val fill: Int = Theme.GLASS, private val rim: Int = Theme.EDGE,
+class GooDrawable(private val radius: Float, private val fillOf: () -> Int = { Theme.GLASS }, private val rimOf: () -> Int = { Theme.EDGE },
                   private val rimWidth: Float = 1.5f) : Drawable() {
+    fun retint() { onBoundsChange(bounds); invalidateSelf() }
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = rimWidth }
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -323,6 +374,7 @@ class GooDrawable(private val radius: Float, private val fill: Int = Theme.GLASS
 
     override fun onBoundsChange(b: android.graphics.Rect) {
         r.set(b); e.set(b); e.inset(rimWidth / 2, rimWidth / 2)
+        val fill = fillOf(); val rim = rimOf()
         val a = Color.alpha(fill) / 255f
         body.shader = LinearGradient(r.left, r.top, r.right, r.bottom,
             intArrayOf(withAlpha(blend(fill, Theme.GLINT, .1f), a), fill, withAlpha(blend(fill, Theme.ACCENT, .14f), min(1f, a * 1.08f))),
@@ -359,7 +411,8 @@ class GooDrawable(private val radius: Float, private val fill: Int = Theme.GLASS
  * where the finger is; letting go ripples it back.
  */
 @android.annotation.SuppressLint("ViewConstructor")   // created in code, never inflated
-class IconButton(ctx: Context, icon: String, private val primary: Boolean = false, private val resting: Float = 0f) : View(ctx) {
+class IconButton(ctx: Context, icon: String, private val primary: Boolean = false, private val resting: Float = 0f) : View(ctx), Tinted {
+    override fun retint() { orb.relayout(); clear.relayout(); invalidate() }
     var icon: String = icon
         set(v) { if (v != field) { field = v; contentDescription = v; rebuild(); goo.pokeCenter(if (primary) 260f else 160f); invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -406,8 +459,8 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
     private val strokePath = Path()
     private val outline = Path()
     private val tmp = RectF()
-    private val orb = GooMaterial(Theme.GOO, center = .16f, edge = .74f, causticAlpha = .6f, halo = .12f, edgeLight = .7f)
-    private val clear = GooMaterial(Theme.GOO_HI, center = .05f, edge = .3f, causticAlpha = .35f, rimDp = 1.1f, edgeLight = .7f)
+    private val orb = GooMaterial({ Theme.GOO }, center = .16f, edge = .74f, causticAlpha = .6f, halo = .12f, edgeLight = .7f)
+    private val clear = GooMaterial({ Theme.GOO_HI }, center = .05f, edge = .3f, causticAlpha = .35f, rimDp = 1.1f, edgeLight = .7f)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Theme.TEXT }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -444,6 +497,7 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
             "link" -> { k.addRoundRect(box(-.85f, -.25f, .15f, .25f), .25f * s, .25f * s, Path.Direction.CW); k.addRoundRect(box(-.15f, -.25f, .85f, .25f), .25f * s, .25f * s, Path.Direction.CW) }
             "disc" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); f.addCircle(cx, cy, s * .2f, Path.Direction.CW) }
             "shield" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx + .7f * s, cy - .5f * s); k.lineTo(cx + .6f * s, cy + .3f * s); k.lineTo(cx, cy + .8f * s); k.lineTo(cx - .6f * s, cy + .3f * s); k.lineTo(cx - .7f * s, cy - .5f * s); k.close() }
+            "palette" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); for ((dx, dy) in listOf(-.35f to -.2f, .1f to -.42f, .4f to -.02f)) f.addCircle(cx + dx * s, cy + dy * s, s * .15f, Path.Direction.CW); f.addCircle(cx - .05f * s, cy + .38f * s, s * .2f, Path.Direction.CW) }
             "save" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx, cy + .3f * s); k.moveTo(cx - .4f * s, cy - .1f * s); k.lineTo(cx, cy + .3f * s); k.lineTo(cx + .4f * s, cy - .1f * s); k.moveTo(cx - .8f * s, cy + .75f * s); k.lineTo(cx + .8f * s, cy + .75f * s) }
         }
         p.strokeWidth = max(dp(2f), s * 0.17f); p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
@@ -476,7 +530,8 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
  * skip ranges sit in the tube.  Repaints only when the playhead moves ≥ ½ device pixel
  * (or while the bead is still settling).
  */
-class SeekBar(ctx: Context) : View(ctx) {
+class SeekBar(ctx: Context) : View(ctx), Tinted {
+    override fun retint() { onSizeChanged(width, height, width, height); invalidate() }
     var duration = 0.0; private set
     var pos = 0.0; private set
     private var buffered = 0.0
@@ -492,7 +547,7 @@ class SeekBar(ctx: Context) : View(ctx) {
     private val rect = RectF()
     private val neck = Path()
     private val bead = Path()
-    private val beadMat = GooMaterial(Theme.GOO, center = .3f, edge = .85f, causticAlpha = .7f, rimDp = 1.2f, halo = .12f, edgeLight = .7f)
+    private val beadMat = GooMaterial({ Theme.GOO }, center = .3f, edge = .85f, causticAlpha = .7f, rimDp = 1.2f, halo = .12f, edgeLight = .7f)
     private val stretch = Jelly(this, stiffness = 300f, damping = 8f)
     private var lastX = 0f; private var lastT = 0L
 
@@ -603,13 +658,14 @@ class SeekBar(ctx: Context) : View(ctx) {
 }
 
 /** Toast as a floating drop of dark goo: it swells in with a ripple and dissolves away. */
-class Pill(ctx: Context) : View(ctx) {
+class Pill(ctx: Context) : View(ctx), Tinted {
+    override fun retint() { mat.relayout(); dot.color = Theme.GOO; invalidate() }
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.TEXT; textSize = ctx.dp(15f); typeface = UI_BOLD; textAlign = Paint.Align.CENTER }
     private var text = ""
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.GOO }
     private val goo = GooBody(this, 64)
     private val outline = Path()
-    private val mat = GooMaterial(0xFF0D2529.toInt(), center = .6f, edge = .8f, causticAlpha = 0f, rimDp = 1.4f, edgeLight = .2f)
+    private val mat = GooMaterial({ Theme.hsv(Theme.pondHue, .66f, .16f) }, center = .6f, edge = .8f, causticAlpha = 0f, rimDp = 1.4f, edgeLight = .2f)
     private val jelly = Jelly(this, stiffness = 360f, damping = 10f) { j -> scaleX = j.sx; scaleY = j.sy }
     private val hide = Runnable { animate().alpha(0f).scaleX(1.06f).scaleY(1.06f).setDuration(220).start() }
     init { alpha = 0f }
@@ -642,7 +698,8 @@ class Pill(ctx: Context) : View(ctx) {
  * A free-floating blob of clear goo that slowly morphs in place (loading, buffering,
  * the logo, empty states).  Tap it and it ripples.  It animates only while shown.
  */
-class SlimeLoader(ctx: Context, morph: Float = .07f, speed: Float = 2.2f, tint: Int = Theme.GOO) : View(ctx) {
+class SlimeLoader(ctx: Context, morph: Float = .07f, speed: Float = 2.2f, tint: () -> Int = { Theme.GOO }) : View(ctx), Tinted {
+    override fun retint() { mat.relayout(); invalidate() }
     private val goo = GooBody(this, 48).apply { ambient = morph; ambientSpeed = speed; tension = 900f }
     private val mat = GooMaterial(tint, center = .1f, edge = .66f, causticAlpha = .6f, rimDp = 1.4f, edgeLight = .75f, bubbles = true)
     private val outline = Path()

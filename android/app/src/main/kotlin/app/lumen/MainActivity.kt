@@ -36,6 +36,8 @@ import app.lumen.ui.GooDrawable
 import app.lumen.ui.IconButton
 import app.lumen.ui.Jelly
 import app.lumen.ui.SlimeLoader
+import app.lumen.ui.Tinted
+import app.lumen.ui.showGooPicker
 import app.lumen.ui.pondBackground
 import app.lumen.ui.withAlpha
 import app.lumen.ui.Theme
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(42f).toInt(), dp(42f).toInt()))
         header.addView(GooText(this).apply { text = "lumen"; textSize = 28f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL); setTextColor(Theme.TEXT); setPadding(dp(10f).toInt(), 0, 0, 0) },
             LinearLayout.LayoutParams(0, -2, 1f))
-        for ((icon, desc, act) in listOf(Triple("open", "Open file", ::pickFile), Triple("link", "Open URL or page", ::askUrl), Triple("disc", "Open DVD folder", ::pickDvd))) {
+        for ((icon, desc, act) in listOf(Triple("open", "Open file", ::pickFile), Triple("link", "Open URL or page", ::askUrl), Triple("disc", "Open DVD folder", ::pickDvd), Triple("palette", "Goo colour", { showGooPicker(this) { root.background = pondBackground() } }))) {
             header.addView(IconButton(this, icon, resting = .32f).apply { contentDescription = desc; setOnClickListener { act() } }, LinearLayout.LayoutParams(dp(46f).toInt(), dp(46f).toInt()))
         }
         root.addView(header)
@@ -81,7 +83,7 @@ class MainActivity : Activity() {
         grid = GridView(this).apply {
             numColumns = GridView.AUTO_FIT; columnWidth = dp(172f).toInt(); stretchMode = GridView.STRETCH_COLUMN_WIDTH
             horizontalSpacing = dp(10f).toInt(); verticalSpacing = dp(12f).toInt(); setPadding(dp(14f).toInt(), 0, dp(14f).toInt(), dp(24f).toInt())
-            clipToPadding = false; selector = GooDrawable(dp(14f), 0x338CF7B8, Theme.GOO, dp(2f))
+            clipToPadding = false; selector = GooDrawable(dp(14f), { withAlpha(Theme.GOO, .2f) }, { Theme.GOO }, dp(2f))
             adapter = Adapter()
             setOnItemClickListener { _, _, i, _ -> play(videos[i].uri) }
         }
@@ -166,7 +168,7 @@ class MainActivity : Activity() {
 
     private inner class Tile : LinearLayout(this@MainActivity) {
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
-            background = GooDrawable(dp(14f), 0xFF122226.toInt(), 0x30BFFFD8, dp(1f)) }
+            background = GooDrawable(dp(14f), { Theme.hsv(Theme.pondHue, .55f, .15f) }, { withAlpha(Theme.GLINT, .19f) }, dp(1f)) }
         private val title = TextView(context).apply { setTextColor(Theme.TEXT); textSize = 13f; maxLines = 2; typeface = UI_FONT; setPadding(0, dp(6f).toInt(), 0, 0) }
         private val meta = TextView(context).apply { setTextColor(Theme.MUTED); textSize = 11f }
         private val bar = Progress(context)
@@ -187,7 +189,8 @@ class MainActivity : Activity() {
     }
 
     /** Watched progress as a strip of goo with a mint shine along its top. */
-    private class Progress(ctx: android.content.Context) : View(ctx) {
+    private class Progress(ctx: android.content.Context) : View(ctx), Tinted {
+        override fun retint() { onSizeChanged(width, height, width, height); invalidate() }
         var value = 0f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Theme.TEXT, .2f) }
@@ -213,7 +216,7 @@ class MainActivity : Activity() {
             val chip = GooChip(this).apply {
                 text = title; maxLines = 1; maxWidth = dp(220f).toInt(); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 setTextColor(Theme.TEXT); textSize = 13f; setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
-                background = GooDrawable(dp(20f), 0x2A8CF7B8, 0x668CF7B8, dp(1.5f))
+                background = GooDrawable(dp(20f), { withAlpha(Theme.GOO, .16f) }, { withAlpha(Theme.GOO, .4f) }, dp(1.5f))
                 isClickable = true; isFocusable = true; setOnClickListener { play(uri.toUri()) }
             }
             recentRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8f).toInt() })
@@ -222,9 +225,10 @@ class MainActivity : Activity() {
     }
 
     /** Wordmark filled with goo: lighter cap, rich body, darker seam. */
-    private class GooText(ctx: android.content.Context) : TextView(ctx) {
+    private class GooText(ctx: android.content.Context) : TextView(ctx), Tinted {
+        override fun retint() { onSizeChanged(width, height, width, height); invalidate() }
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            paint.shader = LinearGradient(0f, baseline - textSize * .8f, 0f, baseline.toFloat(), intArrayOf(Theme.GOO_HI, Theme.GOO, 0xFF4FD39A.toInt()),
+            paint.shader = LinearGradient(0f, baseline - textSize * .8f, 0f, baseline.toFloat(), intArrayOf(Theme.GOO_HI, Theme.GOO, Theme.hsv(Theme.hue, .1f + .9f * Theme.sat, .72f)),
                 floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
         }
     }

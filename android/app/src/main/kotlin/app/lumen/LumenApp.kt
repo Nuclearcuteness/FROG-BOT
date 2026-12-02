@@ -15,6 +15,7 @@ class LumenApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = getSharedPreferences("lumen", MODE_PRIVATE)
+        app.lumen.ui.Theme.setGoo(prefs.getFloat("goo_hue", app.lumen.ui.Theme.DEFAULT_HUE), prefs.getFloat("goo_sat", app.lumen.ui.Theme.DEFAULT_SAT))
         val extra = File(filesDir, "adblock-hosts.txt").takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() && !it.startsWith("#") }.orEmpty()
         adblock = AdBlock(prefs.getBoolean("adblock", true), extra)
     }
