@@ -82,26 +82,45 @@ object Carver {
         fun be64(p: Long) = (be32(p) shl 32) or be32(p + 4)
         fun be16(p: Long) = (get(p) shl 8) or get(p + 1)
 
-        /** Next index of [sig] at or after [from], scanning in 1 MB chunks. */
+        private fun load(p: Long) {
+            win.clear(); winStart = p
+            ch!!.read(win, p); winLen = maxOf(0, win.position())
+        }
+
+        /**
+         * Next index of [sig] at or after [from].  Scans the cached 1 MB window's backing
+         * array in place and reuses it across calls: no allocation per search (callers
+         * search repeatedly, e.g. once per 0x47 byte when looking for MPEG-TS sync).
+         */
         fun find(sig: ByteArray, from: Long, end: Long = size): Long {
+            val first = sig[0]
             if (mem != null) {
-                outer@ for (i in from.toInt()..(end - sig.size).toInt()) {
-                    for (j in sig.indices) if (mem[i + j] != sig[j]) continue@outer
-                    return i.toLong()
+                val lim = (end - sig.size).toInt()
+                var i = from.toInt()
+                while (i <= lim) {
+                    if (mem[i] == first && matches(mem, i, sig)) return i.toLong()
+                    i++
                 }
                 return -1
             }
             var p = from
-            val chunk = 1 shl 20
-            while (p < end - sig.size + 1) {
-                val buf = slice(p, chunk + sig.size - 1)
-                outer@ for (i in 0..buf.size - sig.size) {
-                    for (j in sig.indices) if (buf[i + j] != sig[j]) continue@outer
-                    return p + i
+            while (p <= end - sig.size) {
+                if (p < winStart || p + sig.size > winStart + winLen) { load(p); if (winLen < sig.size) return -1 }
+                val arr = win.array()
+                val lim = minOf(winLen - sig.size.toLong(), end - sig.size - winStart).toInt()
+                var i = (p - winStart).toInt()
+                while (i <= lim) {
+                    if (arr[i] == first && matches(arr, i, sig)) return winStart + i
+                    i++
                 }
-                p += chunk
+                p = winStart + lim + 1                     // continue in the next window (overlap handled by reload at p)
             }
             return -1
+        }
+
+        private fun matches(a: ByteArray, i: Int, sig: ByteArray): Boolean {
+            for (j in 1 until sig.size) if (a[i + j] != sig[j]) return false
+            return true
         }
 
         override fun close() { ch?.close() }

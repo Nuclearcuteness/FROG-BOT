@@ -49,18 +49,20 @@ fun fmtTime(t: Double?, hours: Boolean = false): String {
 }
 
 /** Vector icon button (no bitmaps: razor sharp at any density). */
-class IconButton(ctx: Context, var icon: String, private val primary: Boolean = false) : View(ctx) {
+@android.annotation.SuppressLint("ViewConstructor")   // created in code, never inflated
+class IconButton(ctx: Context, icon: String, private val primary: Boolean = false) : View(ctx) {
+    var icon: String = icon
+        set(v) { if (v != field) { field = v; contentDescription = v; rebuild(); invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var pressedAmt = 0f
     var checked = false
         set(v) { field = v; invalidate() }
     init { isClickable = true; isFocusable = true; contentDescription = icon }
 
-    fun setIcon(i: String) { if (i != icon) { icon = i; contentDescription = i; invalidate() } }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) { MotionEvent.ACTION_DOWN -> animatePress(1f); MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> animatePress(0f) }
-        return super.onTouchEvent(e)
+    // animate from the framework's pressed state: View keeps all click/accessibility handling
+    override fun setPressed(pressed: Boolean) {
+        if (pressed != isPressed) animatePress(if (pressed) 1f else 0f)
+        super.setPressed(pressed)
     }
 
     override fun onFocusChanged(gain: Boolean, direction: Int, prev: android.graphics.Rect?) {
@@ -71,52 +73,56 @@ class IconButton(ctx: Context, var icon: String, private val primary: Boolean = 
         duration = 120; addUpdateListener { pressedAmt = it.animatedValue as Float; invalidate() }; start()
     }
 
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val r = min(w, h) / 2
-        val cx = w / 2; val cy = h / 2
-        if (primary) {
-            p.shader = LinearGradient(0f, 0f, w, h, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
-            p.style = Paint.Style.FILL; c.drawCircle(cx, cy, r * (0.92f - 0.06f * pressedAmt), p); p.shader = null
-        } else if (pressedAmt > 0 || checked) {
-            p.shader = null; p.style = Paint.Style.FILL
-            p.color = Color.argb((46 * max(pressedAmt, if (checked) 0.8f else 0f)).toInt(), 255, 255, 255)
-            c.drawCircle(cx, cy, r * 0.92f, p)
-        }
-        val s = r * (if (primary) 0.42f else 0.5f)
-        p.color = if (checked && !primary) Theme.ACCENT2 else Theme.TEXT
-        p.strokeWidth = max(dp(2f), s * 0.16f); p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        val path = Path()
-        fun box(x0: Float, y0: Float, x1: Float, y1: Float) = RectF(cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s)
-        when (icon) {
-            "play" -> { path.moveTo(cx - 0.45f * s, cy - 0.75f * s); path.lineTo(cx + 0.8f * s, cy); path.lineTo(cx - 0.45f * s, cy + 0.75f * s); path.close(); fill(c, path) }
-            "pause" -> { p.style = Paint.Style.FILL; c.drawRoundRect(box(-0.6f, -0.7f, -0.15f, 0.7f), 3f, 3f, p); c.drawRoundRect(box(0.15f, -0.7f, 0.6f, 0.7f), 3f, 3f, p) }
-            "back", "fwd" -> {
-                val d = if (icon == "back") -1 else 1
-                for (o in listOf(-0.35f, 0.35f)) { path.moveTo(cx + (o - 0.35f * d) * s, cy - 0.55f * s); path.lineTo(cx + (o + 0.35f * d) * s, cy); path.lineTo(cx + (o - 0.35f * d) * s, cy + 0.55f * s); path.close() }
-                fill(c, path)
-            }
-            "close" -> { stroke(c) { it.moveTo(cx - .55f * s, cy - .55f * s); it.lineTo(cx + .55f * s, cy + .55f * s); it.moveTo(cx + .55f * s, cy - .55f * s); it.lineTo(cx - .55f * s, cy + .55f * s) } }
-            "info" -> { stroke(c) { it.addCircle(cx, cy, .8f * s, Path.Direction.CW); it.moveTo(cx, cy - .05f * s); it.lineTo(cx, cy + .4f * s) }; p.style = Paint.Style.FILL; c.drawCircle(cx, cy - .35f * s, s * .09f, p) }
-            "tracks" -> stroke(c) { for ((i, l) in listOf(1.3f, 0.9f, 1.1f).withIndex()) { val y = cy + (i - 1) * .5f * s; it.moveTo(cx - .65f * s, y); it.lineTo(cx - .65f * s + l * s, y) } }
-            "lock", "unlock" -> {
-                p.style = Paint.Style.FILL; c.drawRoundRect(box(-.6f, -.05f, .6f, .8f), 4f, 4f, p)
-                stroke(c) { it.addArc(box(-.38f, -.75f, .38f, .2f), 180f, if (icon == "lock") 180f else 150f) }
-            }
-            "pip" -> { stroke(c) { it.addRoundRect(box(-.8f, -.6f, .8f, .6f), 4f, 4f, Path.Direction.CW) }; p.style = Paint.Style.FILL; c.drawRoundRect(box(0f, 0f, .6f, .42f), 3f, 3f, p) }
-            "fit" -> stroke(c) { val k = .35f; for ((x, y) in listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)) { it.moveTo(cx + x * .75f * s, cy + y * (.75f - k) * s); it.lineTo(cx + x * .75f * s, cy + y * .75f * s); it.lineTo(cx + x * (.75f - k) * s, cy + y * .75f * s) } }
-            "speed" -> { stroke(c) { it.addArc(box(-.8f, -.8f, .8f, .8f), 150f, 240f); it.moveTo(cx, cy); it.lineTo(cx + .45f * s, cy - .4f * s) } }
-            "menu" -> { p.style = Paint.Style.FILL; for (i in -1..1) c.drawCircle(cx, cy + i * .55f * s, s * .12f, p) }
-            "dvdmenu" -> stroke(c) { val g = .1f; val q = .6f; for (i in 0..1) for (j in 0..1) it.addRoundRect(box(-.7f + i * (q + g), -.7f + j * (q + g), -.7f + i * (q + g) + q, -.7f + j * (q + g) + q), 3f, 3f, Path.Direction.CW) }
-            "open" -> stroke(c) { it.moveTo(cx - .8f * s, cy - .45f * s); it.lineTo(cx - .25f * s, cy - .45f * s); it.lineTo(cx - .1f * s, cy - .25f * s); it.lineTo(cx + .8f * s, cy - .25f * s); it.lineTo(cx + .8f * s, cy + .6f * s); it.lineTo(cx - .8f * s, cy + .6f * s); it.close() }
-            "link" -> stroke(c) { it.addRoundRect(box(-.85f, -.25f, .15f, .25f), .25f * s, .25f * s, Path.Direction.CW); it.addRoundRect(box(-.15f, -.25f, .85f, .25f), .25f * s, .25f * s, Path.Direction.CW) }
-            "disc" -> { stroke(c) { it.addCircle(cx, cy, .8f * s, Path.Direction.CW) }; p.style = Paint.Style.FILL; c.drawCircle(cx, cy, s * .2f, p) }
-            "shield" -> stroke(c) { it.moveTo(cx, cy - .8f * s); it.lineTo(cx + .7f * s, cy - .5f * s); it.lineTo(cx + .6f * s, cy + .3f * s); it.lineTo(cx, cy + .8f * s); it.lineTo(cx - .6f * s, cy + .3f * s); it.lineTo(cx - .7f * s, cy - .5f * s); it.close() }
-            "save" -> stroke(c) { it.moveTo(cx, cy - .8f * s); it.lineTo(cx, cy + .3f * s); it.moveTo(cx - .4f * s, cy - .1f * s); it.lineTo(cx, cy + .3f * s); it.lineTo(cx + .4f * s, cy - .1f * s); it.moveTo(cx - .8f * s, cy + .75f * s); it.lineTo(cx + .8f * s, cy + .75f * s) }
-        }
+    // geometry is rebuilt only when size or icon changes: onDraw never allocates
+    private val fillPath = Path()
+    private val strokePath = Path()
+    private val tmp = RectF()
+    private var gradient: Shader? = null
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        gradient = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
+        rebuild()
     }
 
-    private fun fill(c: Canvas, path: Path) { p.style = Paint.Style.FILL; c.drawPath(path, p) }
-    private fun stroke(c: Canvas, build: (Path) -> Unit) { val path = Path(); build(path); p.style = Paint.Style.STROKE; c.drawPath(path, p) }
+    private fun rebuild() {
+        fillPath.reset(); strokePath.reset()
+        val w = width.toFloat(); val h = height.toFloat(); if (w <= 0f) return
+        val r = min(w, h) / 2; val cx = w / 2; val cy = h / 2
+        val s = r * (if (primary) 0.42f else 0.5f)
+        fun box(x0: Float, y0: Float, x1: Float, y1: Float): RectF { tmp.set(cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s); return tmp }
+        val f = fillPath; val k = strokePath
+        when (icon) {
+            "play" -> { f.moveTo(cx - .45f * s, cy - .75f * s); f.lineTo(cx + .8f * s, cy); f.lineTo(cx - .45f * s, cy + .75f * s); f.close() }
+            "pause" -> { f.addRoundRect(box(-.6f, -.7f, -.15f, .7f), 3f, 3f, Path.Direction.CW); f.addRoundRect(box(.15f, -.7f, .6f, .7f), 3f, 3f, Path.Direction.CW) }
+            "back", "fwd" -> { val d = if (icon == "back") -1 else 1
+                for (o in floatArrayOf(-.35f, .35f)) { f.moveTo(cx + (o - .35f * d) * s, cy - .55f * s); f.lineTo(cx + (o + .35f * d) * s, cy); f.lineTo(cx + (o - .35f * d) * s, cy + .55f * s); f.close() } }
+            "close" -> { k.moveTo(cx - .55f * s, cy - .55f * s); k.lineTo(cx + .55f * s, cy + .55f * s); k.moveTo(cx + .55f * s, cy - .55f * s); k.lineTo(cx - .55f * s, cy + .55f * s) }
+            "info" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); k.moveTo(cx, cy - .05f * s); k.lineTo(cx, cy + .4f * s); f.addCircle(cx, cy - .35f * s, s * .09f, Path.Direction.CW) }
+            "tracks" -> { val ls = floatArrayOf(1.3f, .9f, 1.1f); for (i in 0..2) { val y = cy + (i - 1) * .5f * s; k.moveTo(cx - .65f * s, y); k.lineTo(cx - .65f * s + ls[i] * s, y) } }
+            "lock", "unlock" -> { f.addRoundRect(box(-.6f, -.05f, .6f, .8f), 4f, 4f, Path.Direction.CW); k.addArc(box(-.38f, -.75f, .38f, .2f), 180f, if (icon == "lock") 180f else 150f) }
+            "pip" -> { k.addRoundRect(box(-.8f, -.6f, .8f, .6f), 4f, 4f, Path.Direction.CW); f.addRoundRect(box(0f, 0f, .6f, .42f), 3f, 3f, Path.Direction.CW) }
+            "fit" -> { val q = .35f; for (x in intArrayOf(-1, 1)) for (y in intArrayOf(-1, 1)) { k.moveTo(cx + x * .75f * s, cy + y * (.75f - q) * s); k.lineTo(cx + x * .75f * s, cy + y * .75f * s); k.lineTo(cx + x * (.75f - q) * s, cy + y * .75f * s) } }
+            "speed" -> { k.addArc(box(-.8f, -.8f, .8f, .8f), 150f, 240f); k.moveTo(cx, cy); k.lineTo(cx + .45f * s, cy - .4f * s) }
+            "menu" -> for (i in -1..1) f.addCircle(cx, cy + i * .55f * s, s * .12f, Path.Direction.CW)
+            "dvdmenu" -> { val g = .1f; val q = .6f; for (i in 0..1) for (j in 0..1) k.addRoundRect(box(-.7f + i * (q + g), -.7f + j * (q + g), -.7f + i * (q + g) + q, -.7f + j * (q + g) + q), 3f, 3f, Path.Direction.CW) }
+            "open" -> { k.moveTo(cx - .8f * s, cy - .45f * s); k.lineTo(cx - .25f * s, cy - .45f * s); k.lineTo(cx - .1f * s, cy - .25f * s); k.lineTo(cx + .8f * s, cy - .25f * s); k.lineTo(cx + .8f * s, cy + .6f * s); k.lineTo(cx - .8f * s, cy + .6f * s); k.close() }
+            "link" -> { k.addRoundRect(box(-.85f, -.25f, .15f, .25f), .25f * s, .25f * s, Path.Direction.CW); k.addRoundRect(box(-.15f, -.25f, .85f, .25f), .25f * s, .25f * s, Path.Direction.CW) }
+            "disc" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); f.addCircle(cx, cy, s * .2f, Path.Direction.CW) }
+            "shield" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx + .7f * s, cy - .5f * s); k.lineTo(cx + .6f * s, cy + .3f * s); k.lineTo(cx, cy + .8f * s); k.lineTo(cx - .6f * s, cy + .3f * s); k.lineTo(cx - .7f * s, cy - .5f * s); k.close() }
+            "save" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx, cy + .3f * s); k.moveTo(cx - .4f * s, cy - .1f * s); k.lineTo(cx, cy + .3f * s); k.lineTo(cx + .4f * s, cy - .1f * s); k.moveTo(cx - .8f * s, cy + .75f * s); k.lineTo(cx + .8f * s, cy + .75f * s) }
+        }
+        p.strokeWidth = max(dp(2f), s * 0.16f); p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(c: Canvas) {
+        val r = min(width, height) / 2f; val cx = width / 2f; val cy = height / 2f
+        p.style = Paint.Style.FILL
+        if (primary) { p.shader = gradient; c.drawCircle(cx, cy, r * (0.92f - 0.06f * pressedAmt), p); p.shader = null }
+        else if (pressedAmt > 0 || checked) { p.color = Color.argb((46 * max(pressedAmt, if (checked) 0.8f else 0f)).toInt(), 255, 255, 255); c.drawCircle(cx, cy, r * 0.92f, p) }
+        p.color = if (checked && !primary) Theme.ACCENT2 else Theme.TEXT
+        c.drawPath(fillPath, p)
+        p.style = Paint.Style.STROKE; c.drawPath(strokePath, p)
+    }
 }
 
 /**
@@ -151,31 +157,54 @@ class SeekBar(ctx: Context) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (duration <= 0) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { parent.requestDisallowInterceptTouchEvent(true); dragging = true; animGrow(1f); pos = t(e.x); onScrub?.invoke(pos, false); invalidate() }
+            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); dragging = true; animGrow(1f); pos = t(e.x); onScrub?.invoke(pos, false); invalidate() }
             MotionEvent.ACTION_MOVE -> { pos = t(e.x); onScrub?.invoke(pos, false); invalidate() }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pos = t(e.x); dragging = false; animGrow(0f); onScrub?.invoke(pos, true); invalidate() }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pos = t(e.x); dragging = false; animGrow(0f); onScrub?.invoke(pos, true); invalidate()
+                if (e.actionMasked == MotionEvent.ACTION_UP) performClick() }
         }
         return true
     }
 
+    override fun performClick(): Boolean = super.performClick()
+
     private fun animGrow(to: Float) = ValueAnimator.ofFloat(grow, to).apply { duration = 160; interpolator = DecelerateInterpolator(); addUpdateListener { grow = it.animatedValue as Float; invalidate() }; start() }
+
+    // segment edges (chapter gaps) and the gradient are rebuilt only when width/chapters/duration change
+    private var segs = FloatArray(0)
+    private var segKey = Triple(-1, emptyList<Double>(), -1.0)
+    private var gradient: Shader? = null
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        gradient = LinearGradient(pad(), 0f, w - pad(), 0f, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
+    }
+
+    private fun segments(x0: Float, x1: Float, d: Double): FloatArray {
+        val key = Triple(width, chapters, d)
+        if (key == segKey) return segs
+        segKey = key
+        val cuts = chapters.filter { it > 0 && it < d }.map { x0 + (x1 - x0) * (it / d).toFloat() }.sorted()
+        val out = FloatArray((cuts.size + 1) * 2); var last = x0
+        cuts.forEachIndexed { i, cx -> out[2 * i] = last; out[2 * i + 1] = cx - dp(1.5f); last = cx + dp(1.5f) }
+        out[2 * cuts.size] = last; out[2 * cuts.size + 1] = x1
+        segs = out
+        return out
+    }
+
+    private fun fill(c: Canvas, sg: FloatArray, upto: Float, cy: Float, th: Float, color: Int, shader: Shader? = null) {
+        p.style = Paint.Style.FILL; p.shader = shader; p.color = color
+        var i = 0
+        while (i < sg.size) { val a = sg[i]; val b = sg[i + 1]; if (upto <= a) break
+            rect.set(a, cy - th / 2, min(b, upto), cy + th / 2); c.drawRoundRect(rect, th / 2, th / 2, p); i += 2 }
+        p.shader = null
+    }
 
     override fun onDraw(c: Canvas) {
         val x0 = pad(); val x1 = width - pad(); val cy = height / 2f
         val th = dp(3f) + dp(3f) * grow
         val d = if (duration > 0) duration else 1.0
-        // chapter gaps carve the bar into segments
-        val cuts = chapters.filter { it > 0 && it < d }.map { x0 + (x1 - x0) * (it / d).toFloat() }.sorted()
-        val segs = ArrayList<Pair<Float, Float>>(); var last = x0
-        for (cx in cuts) { segs += last to cx - dp(1.5f); last = cx + dp(1.5f) }
-        segs += last to x1
-        fun fill(upto: Float, color: Int? = null, shader: Shader? = null) {
-            p.style = Paint.Style.FILL; p.shader = shader; if (color != null) p.color = color
-            for ((a, b) in segs) { if (upto <= a) break; rect.set(a, cy - th / 2, min(b, upto), cy + th / 2); c.drawRoundRect(rect, th / 2, th / 2, p) }
-            p.shader = null
-        }
-        fill(x1, Theme.TRACK)
-        if (buffered > 0) fill(x0 + (x1 - x0) * (buffered / d).toFloat().coerceIn(0f, 1f), Theme.BUFFER)
+        val sg = segments(x0, x1, d)
+        fill(c, sg, x1, cy, th, Theme.TRACK)
+        if (buffered > 0) fill(c, sg, x0 + (x1 - x0) * (buffered / d).toFloat().coerceIn(0f, 1f), cy, th, Theme.BUFFER)
         if (skipRanges.isNotEmpty() && duration > 0) {
             p.color = (Theme.WARN and 0x00FFFFFF) or (0xC8 shl 24)
             for ((a, b) in skipRanges) {
@@ -184,7 +213,7 @@ class SeekBar(ctx: Context) : View(ctx) {
             }
         }
         val xp = x0 + (x1 - x0) * (pos / d).toFloat().coerceIn(0f, 1f)
-        fill(xp, null, LinearGradient(x0, 0f, x1, 0f, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP))
+        fill(c, sg, xp, cy, th, Theme.TEXT, gradient)
         if (duration > 0) { p.color = Theme.TEXT; c.drawCircle(xp, cy, dp(6f) + dp(5f) * grow, p) }
     }
 }
@@ -204,8 +233,9 @@ class Pill(ctx: Context) : View(ctx) {
     }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((tp.measureText(text) + dp(44f)).toInt(), (tp.textSize + dp(26f)).toInt())
+    private val r = RectF()
     override fun onDraw(c: Canvas) {
-        val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        r.set(0f, 0f, width.toFloat(), height.toFloat())
         p.color = Theme.GLASS; c.drawRoundRect(r, height / 2f, height / 2f, p)
         c.drawText(text, width / 2f, height / 2f - (tp.descent() + tp.ascent()) / 2, tp)
     }
@@ -249,10 +279,12 @@ class DvdHighlights(ctx: Context) : View(ctx) {
     var buttons: List<Btn> = emptyList(); var selected = 0; var frameW = 720; var frameH = 480; var aspect = 4f / 3
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    fun videoRect(): RectF {
+    fun videoRect(out: RectF = RectF()): RectF {
         val w = width.toFloat(); val h = height.toFloat()
-        val (vw, vh) = if (w / max(h, 1f) > aspect) h * aspect to h else w to w / aspect
-        return RectF((w - vw) / 2, (h - vh) / 2, (w + vw) / 2, (h + vh) / 2)
+        val wide = w / max(h, 1f) > aspect
+        val vw = if (wide) h * aspect else w; val vh = if (wide) h else w / aspect
+        out.set((w - vw) / 2, (h - vh) / 2, (w + vw) / 2, (h + vh) / 2)
+        return out
     }
 
     fun toDvd(x: Float, y: Float): Pair<Int, Int>? {
@@ -260,15 +292,21 @@ class DvdHighlights(ctx: Context) : View(ctx) {
         return ((x - r.left) / r.width() * frameW).toInt() to ((y - r.top) / r.height() * frameH).toInt()
     }
 
+    private val br = RectF()
+    private val glow = RectF()
+    private val vr = RectF()
+    private val glowAlpha = intArrayOf(90, 45, 20)
+
     override fun onDraw(c: Canvas) {
-        val r = videoRect(); val sx = r.width() / frameW; val sy = r.height() / frameH
+        val r = videoRect(vr); val sx = r.width() / frameW; val sy = r.height() / frameH
         for (b in buttons) {
-            val br = RectF(r.left + b.x0 * sx - dp(4f), r.top + b.y0 * sy - dp(4f), r.left + b.x1 * sx + dp(4f), r.top + b.y1 * sy + dp(4f))
+            br.set(r.left + b.x0 * sx - dp(4f), r.top + b.y0 * sy - dp(4f), r.left + b.x1 * sx + dp(4f), r.top + b.y1 * sy + dp(4f))
             p.style = Paint.Style.STROKE
             if (b.n == selected) {
-                for ((i, a) in listOf(90, 45, 20).withIndex()) {
-                    p.color = Color.argb(a, 56, 205, 255); p.strokeWidth = dp(2f + i * 3)
-                    c.drawRoundRect(RectF(br.left - i * dp(2f), br.top - i * dp(2f), br.right + i * dp(2f), br.bottom + i * dp(2f)), dp(10f), dp(10f), p)
+                for (i in 0..2) {
+                    p.color = Color.argb(glowAlpha[i], 56, 205, 255); p.strokeWidth = dp(2f + i * 3)
+                    glow.set(br.left - i * dp(2f), br.top - i * dp(2f), br.right + i * dp(2f), br.bottom + i * dp(2f))
+                    c.drawRoundRect(glow, dp(10f), dp(10f), p)
                 }
                 p.style = Paint.Style.FILL; p.color = 0x2E7C5CFF; c.drawRoundRect(br, dp(10f), dp(10f), p)
                 p.style = Paint.Style.STROKE; p.color = Theme.TEXT; p.strokeWidth = dp(2f); c.drawRoundRect(br, dp(10f), dp(10f), p)

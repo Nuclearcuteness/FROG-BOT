@@ -63,6 +63,14 @@ android {
     }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     buildFeatures { buildConfig = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+            it.systemProperty("lumen.samples", rootProject.projectDir.resolve("../tests/samples").absolutePath)
+            it.maxHeapSize = "2g"
+        }
+    }
     lint { abortOnError = true; checkReleaseBuilds = true; disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi") }
 }
 
@@ -70,4 +78,8 @@ dependencies {
     implementation(project(":core"))
     implementation("dev.jdtech.mpv:libmpv:1.0.0")          // mpv 0.41 + FFmpeg 8.1 (all decoders), MediaCodec, dav1d, libplacebo
     implementation("androidx.core:core-ktx:1.16.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

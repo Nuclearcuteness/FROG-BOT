@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- UI text is English-only for now; externalising it is a separate localisation pass. -->
+    <issue id="SetTextI18n" severity="ignore" />
+</lint>

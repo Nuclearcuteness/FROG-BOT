@@ -32,6 +32,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import app.lumen.ui.IconButton
 import app.lumen.ui.Theme
@@ -99,14 +100,15 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- library --
     private val videoPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun ensurePermission() {
-        if (checkSelfPermission(videoPermission) == PackageManager.PERMISSION_GRANTED) loadLibrary()
-        else requestPermissions(arrayOf(videoPermission), 1)
-    }
+    /** Android 14+ lets people share only selected videos; either grant shows a library. */
+    private val permissions = if (Build.VERSION.SDK_INT >= 34) arrayOf(videoPermission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else arrayOf(videoPermission)
+    private fun granted() = permissions.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    private fun ensurePermission() { if (granted()) loadLibrary() else requestPermissions(permissions, 1) }
 
     override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(req, perms, res)
-        if (res.firstOrNull() == PackageManager.PERMISSION_GRANTED) loadLibrary()
+        if (granted()) loadLibrary()
     }
 
     private fun loadLibrary() = io.execute {
@@ -172,22 +174,26 @@ class MainActivity : Activity() {
     private class Progress(ctx: android.content.Context) : View(ctx) {
         var value = 0f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            p.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
+        }
         override fun onDraw(c: Canvas) {
-            if (value <= 0.01f) return
-            p.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, width * value.coerceIn(0f, 1f), height.toFloat(), p)
+            if (value > 0.01f) c.drawRect(0f, 0f, width * value.coerceIn(0f, 1f), height.toFloat(), p)
         }
     }
 
     private class Logo(ctx: android.content.Context) : View(ctx) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c: Canvas) {
-            val w = width.toFloat(); val h = height.toFloat()
-            p.shader = LinearGradient(0f, 0f, w, h, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
-            c.drawOval(RectF(0f, 0f, w, h), p); p.shader = null; p.color = Theme.TEXT
-            val path = android.graphics.Path().apply { moveTo(w * .38f, h * .28f); lineTo(w * .76f, h * .5f); lineTo(w * .38f, h * .72f); close() }
-            c.drawPath(path, p)
+        private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.TEXT }
+        private val oval = RectF()
+        private val path = android.graphics.Path()
+        override fun onSizeChanged(iw: Int, ih: Int, ow: Int, oh: Int) {
+            val w = iw.toFloat(); val h = ih.toFloat()
+            disc.shader = LinearGradient(0f, 0f, w, h, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
+            oval.set(0f, 0f, w, h)
+            path.reset(); path.moveTo(w * .38f, h * .28f); path.lineTo(w * .76f, h * .5f); path.lineTo(w * .38f, h * .72f); path.close()
         }
+        override fun onDraw(c: Canvas) { c.drawOval(oval, disc); c.drawPath(path, mark) }
     }
 
     private fun buildRecents() {
@@ -199,7 +205,7 @@ class MainActivity : Activity() {
                 text = title; maxLines = 1; maxWidth = dp(220f).toInt(); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 setTextColor(Theme.TEXT); textSize = 13f; setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
                 background = GradientDrawable().apply { setColor(0x14FFFFFF); cornerRadius = dp(20f); setStroke(1, 0x24FFFFFF) }
-                isClickable = true; isFocusable = true; setOnClickListener { play(Uri.parse(uri)) }
+                isClickable = true; isFocusable = true; setOnClickListener { play(uri.toUri()) }
             }
             recentRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8f).toInt() })
         }
@@ -224,7 +230,7 @@ class MainActivity : Activity() {
     private fun askUrl() {
         val e = EditText(this).apply { hint = "https://… (stream or any page with a video)"; setSingleLine() }
         AlertDialog.Builder(this).setTitle("Open URL or web page").setView(e)
-            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { play(Uri.parse(it)) } }
+            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { play(it.toUri()) } }
             .setNegativeButton("Cancel", null).show()
     }
 

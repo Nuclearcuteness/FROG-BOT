@@ -3,6 +3,7 @@ package app.lumen
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import app.lumen.core.AdBlock
 import java.io.File
 import java.security.MessageDigest
@@ -24,9 +25,10 @@ class LumenApp : Application() {
     fun resumePoint(uri: String): Double = prefs.getFloat("resume_${key(uri)}", 0f).toDouble()
 
     fun saveResume(uri: String, pos: Double, dur: Double) {
-        val e = prefs.edit()
-        if (dur > 60 && pos > 10 && pos < dur - 15) e.putFloat("resume_${key(uri)}", pos.toFloat()) else e.remove("resume_${key(uri)}")
-        e.putFloat("progress_${key(uri)}", if (dur > 0) (pos / dur).toFloat() else 0f).apply()
+        prefs.edit {
+            if (dur > 60 && pos > 10 && pos < dur - 15) putFloat("resume_${key(uri)}", pos.toFloat()) else remove("resume_${key(uri)}")
+            putFloat("progress_${key(uri)}", if (dur > 0) (pos / dur).toFloat() else 0f)
+        }
     }
 
     fun progress(uri: String) = prefs.getFloat("progress_${key(uri)}", 0f)
@@ -35,7 +37,7 @@ class LumenApp : Application() {
 
     fun remember(uri: String, title: String) {
         val list = (listOf(uri to title) + recents().filter { it.first != uri }).take(30)
-        prefs.edit().putString("recents", list.joinToString("\n") { "${it.first}\t${it.second.replace('\t', ' ').replace('\n', ' ')}" }).apply()
+        prefs.edit { putString("recents", list.joinToString("\n") { "${it.first}\t${it.second.replace('\t', ' ').replace('\n', ' ')}" }) }
     }
 
     companion object {

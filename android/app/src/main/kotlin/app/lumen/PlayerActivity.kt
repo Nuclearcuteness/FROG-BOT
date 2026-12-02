@@ -46,7 +46,10 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import androidx.core.view.isVisible
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.lumen.core.Carver
@@ -82,9 +85,9 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
+class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback {
     private lateinit var app: LumenApp
-    private lateinit var mpv: Mpv
+    private lateinit var mpv: Player
     private val ui = Handler(Looper.getMainLooper())
     private val bg = Executors.newFixedThreadPool(3) { r -> Thread(r, "lumen-bg").apply { isDaemon = true } }
     private lateinit var audio: AudioManager
@@ -149,12 +152,11 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         immersive()
-        mpv = Mpv(this).also { it.addListener(this) }
+        mpv = Player.factory(this).also { it.addListener(this) }
         buildUi()
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, ui)
         updateRefresh()
-        Choreographer.getInstance().postFrameCallback(frameCb)
         ui.postDelayed(tick, 1000)
         handleIntent(intent)
     }
@@ -258,12 +260,23 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         bumpControls()
     }
 
+    /** Background work that can never fail silently: errors are logged and shown. */
+    private fun work(block: () -> Unit) {
+        if (bg.isShutdown) return
+        bg.execute {
+            try { block() } catch (e: InterruptedException) { /* activity closing */ } catch (t: Throwable) {
+                android.util.Log.e("lumen", "background task failed", t)
+                ui.post { toast("Error: ${t.javaClass.simpleName}: ${t.message ?: ""}".take(120), 3000) }
+            }
+        }
+    }
+
     // ============================================================ sources ==
     private fun handleIntent(i: Intent?) {
         val uri: Uri? = when (i?.action) {
             Intent.ACTION_SEND -> (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                                    else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM))
-                ?: i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }?.let(Uri::parse)
+                ?: i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }?.toUri()
             else -> i?.data
         }
         if (uri == null) { if (current == null) finish(); return }
@@ -271,6 +284,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     }
 
     private fun open(uri: Uri) {
+        android.util.Log.d("lumen", "open $uri")
         saveResume()
         current = uri; webSource = null; alternatives = emptyList(); altIndex = 0; extraOpts = emptyMap()
         skips = emptyList(); skipper.ranges = emptyList(); seekBar.skipRanges = emptyList(); seekBar.chapters = emptyList()
@@ -289,18 +303,23 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         badgeView.text = "tracing…"
         app.remember(uri.toString(), displayTitle)
         val path = localPath
-        if (path != null) bg.execute { prepareLocal(path) } else bg.execute { prepareRemote(uri.toString()) }
+        if (path != null) work { prepareLocal(path) } else work { prepareRemote(uri.toString()) }
     }
 
     /** Local file: play it, unless it's a document/archive/blob – then play the best video inside it. */
     private fun prepareLocal(path: String) {
+        android.util.Log.d("lumen", "prepareLocal $path")
         val direct = runCatching { Carver.startsWithContainer(path) }.getOrDefault(true)
         val ext = displayTitle.substringAfterLast('.', "").lowercase()
         val docLike = !direct || ext in setOf("pdf", "zip", "docx", "pptx", "xlsx", "epub", "odt", "odp", "bin")
         if (docLike) {
-            val found = runCatching { Carver.scan(path, File(cacheDir, "embedded")) }.getOrDefault(emptyList())
+            val t0 = System.nanoTime()
+            val res = runCatching { Carver.scan(path, File(cacheDir, "embedded")) }
+            android.util.Log.d("lumen", "scan ${(System.nanoTime() - t0) / 1_000_000} ms → ${res.getOrNull()?.size} found ${res.exceptionOrNull() ?: ""}")
+            val found = res.getOrDefault(emptyList())
             if (found.isNotEmpty()) { ui.post { alternatives = found; toast("Found ${found.size} embedded video${if (found.size > 1) "s" else ""}"); playEmbedded(0) }; return }
         }
+        android.util.Log.d("lumen", "prepareLocal direct=$direct → play")
         ui.post { start(path) }
     }
 
@@ -315,6 +334,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     }
 
     private fun playEmbedded(i: Int) {
+        android.util.Log.d("lumen", "playEmbedded $i of ${alternatives.size}")
         val e = alternatives.getOrNull(i) as? Embedded ?: return
         altIndex = i
         titleView.text = "$displayTitle  ▸  ${e.where}"
@@ -331,12 +351,13 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
                   else s.url
         start(url, tag = if (hls) "Web · ad-stripped" else "Web")
         val vid = SponsorBlock.youtubeId(s.page.ifEmpty { current?.toString() })
-        if (vid != null && app.adblock.enabled) bg.execute { runCatching { SponsorBlock.fetch(vid) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r -> ui.post { addSkips(r, "SponsorBlock") } } }
+        if (vid != null && app.adblock.enabled) work { runCatching { SponsorBlock.fetch(vid) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { r -> ui.post { addSkips(r, "SponsorBlock") } } }
     }
 
     private var sourceTag: String? = null
 
     private fun start(url: String, tag: String? = null) {
+        android.util.Log.d("lumen", "start $url")
         playUrl = url; sourceTag = tag; loading = true
         pos = 0.0; duration = 0.0; seekBar.set(0.0, 0.0, 0.0); selection = null
         val start = current?.let { app.resumePoint(it.toString() + if (alternatives.isNotEmpty()) "#$altIndex" else "") } ?: 0.0
@@ -358,7 +379,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         if (reason == Mpv.END_ERROR) {
             // couldn't play it directly: maybe it hides videos inside
             val path = localPath
-            if (path != null && alternatives.isEmpty()) bg.execute {
+            if (path != null && alternatives.isEmpty()) work {
                 val found = runCatching { Carver.scan(path, File(cacheDir, "embedded")) }.getOrDefault(emptyList())
                 ui.post { if (found.isNotEmpty()) { alternatives = found; playEmbedded(0) } else toast("Can't play this file") }
             } else toast("Can't play this stream")
@@ -373,7 +394,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
                 if (app.adblock.enabled) skipper.onPosition(p)?.let { r -> mpv.seek(r.end); toast("Skipped ${r.label} · ${fmtTime(r.end - r.start)}") }
             }
             "duration" -> (value as? Double)?.let { duration = it; seekBar.set(duration = it); updateTime() }
-            "pause" -> (value as? Boolean)?.let { isPaused = it; playBtn.setIcon(if (it) "play" else "pause"); updatePip(); if (it) bumpControls() }
+            "pause" -> (value as? Boolean)?.let { isPaused = it; playBtn.icon = if (it) "play" else "pause"; updatePip(); if (it) bumpControls() }
             "demuxer-cache-time" -> (value as? Double)?.let { seekBar.set(buffered = it) }
             "paused-for-cache" -> if (value == true) toast("Buffering…", 900)
             "track-list", "video-params/gamma", "video-params/pixelformat" -> if (!loading) refreshTracks()
@@ -427,7 +448,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
                 setSpan(ForegroundColorSpan(col), st, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        if (inspector.visibility == View.VISIBLE) buildInspector()
+        if (inspector.isVisible) buildInspector()
     }
 
     private fun prefLang(): String = app.prefs.getString("audio_lang", null) ?: Ranking.normLang(Locale.getDefault().language) ?: "eng"
@@ -453,9 +474,11 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     }
 
     // ===================================================== display / perf ==
-    private fun display() = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+    /** The display we're on: the attached view's, else the default one. Never throws. */
+    private fun display(): android.view.Display? = window?.decorView?.display
+        ?: (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
 
-    private fun hdrDisplay(): Boolean = runCatching { display()?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true }.getOrDefault(false)
+    private fun hdrDisplay(): Boolean = runCatching { display()?.isHdr == true }.getOrDefault(false)
 
     private fun updateRefresh() {
         refreshHz = display()?.refreshRate ?: 60f
@@ -482,12 +505,21 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
 
     private fun now() = System.nanoTime() / 1e9
 
+    /** Display-pacing sampler: runs only while the inspector shows the graph (no idle wakeups otherwise). */
+    private var sampling = false
     private val frameCb = object : Choreographer.FrameCallback {
         override fun doFrame(t: Long) {
+            if (!sampling) return
             if (lastPresent != 0L && !isPaused) { val ms = (t - lastPresent) / 1e6f; if (ms < 250) graph.push(ms) }
             lastPresent = t
             Choreographer.getInstance().postFrameCallback(this)
         }
+    }
+
+    private fun setSampling(on: Boolean) {
+        if (on == sampling) return
+        sampling = on; lastPresent = 0L
+        if (on) Choreographer.getInstance().postFrameCallback(frameCb) else Choreographer.getInstance().removeFrameCallback(frameCb)
     }
 
     /** 1 Hz: quality governor + live inspector stats. */
@@ -497,7 +529,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
             val newTier = governor.step(drops, null, 1000.0 / refreshHz, !isPaused && !loading, now())
             if (newTier != null) applyTier(newTier, governor.reason)
             tierView.text = (if (governor.auto) "AUTO · " else "") + governor.name.uppercase(Locale.ROOT)
-            if (inspector.visibility == View.VISIBLE) updateLive()
+            if (inspector.isVisible) updateLive()
             ui.postDelayed(this, 1000)
         }
     }
@@ -558,8 +590,8 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         thumbCache[key]?.let { previewImg.setImageBitmap(it); return }
         val path = localPath ?: return
         val job = ++thumbJob
-        bg.execute {
-            if (job != thumbJob) return@execute
+        work {
+            if (job != thumbJob) return@work
             val bmp = runCatching {
                 MediaMetadataRetriever().run {
                     setDataSource(path)
@@ -567,7 +599,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
                             else getFrameAtTime((t * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     release(); b
                 }
-            }.getOrNull() ?: return@execute
+            }.getOrNull() ?: return@work
             ui.post { thumbCache[key] = bmp; if (job == thumbJob) previewImg.setImageBitmap(bmp) }
         }
     }
@@ -594,7 +626,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
 
     private fun setLocked(l: Boolean) {
         locked = l
-        lockBtn.setIcon(if (l) "lock" else "unlock")
+        lockBtn.icon = if (l) "lock" else "unlock"
         for (i in 0 until (lockBtn.parent as ViewGroup).childCount) (lockBtn.parent as ViewGroup).getChildAt(i).let { if (it !== lockBtn) it.visibility = if (l) View.INVISIBLE else View.VISIBLE }
         seekBar.isEnabled = !l; seekBar.alpha = if (l) 0.3f else 1f
         toast(if (l) "Controls locked" else "Unlocked")
@@ -610,7 +642,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         var startX = 0f; var startY = 0f; var startPos = 0.0; var startVol = 0f; var startBright = 0f
         val gd = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (dvdLayer.visibility == View.VISIBLE) return dvdTap(e.x, e.y)
+                if (dvdLayer.isVisible) return dvdTap(e.x, e.y)
                 setControls(!controlsVisible); if (controlsVisible) bumpControls(); return true
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -664,7 +696,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     // ===================================================== keys (TV / BT) ==
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(e)
-        if (dvdLayer.visibility == View.VISIBLE && dvdKey(e.keyCode)) return true
+        if (dvdLayer.isVisible && dvdKey(e.keyCode)) return true
         val focusInControls = controlsVisible && currentFocus != null && currentFocus !== root
         when (e.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_HEADSETHOOK -> { togglePause(); return true }
@@ -729,11 +761,11 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         m.menu.add("Save original (raw, ad-free)").setOnMenuItemClickListener { saveOriginal(); true }
         m.menu.add("Open URL / page…").setOnMenuItemClickListener { askUrl(); true }
         m.menu.add((if (app.adblock.enabled) "● " else "○ ") + "Ad blocking").setOnMenuItemClickListener {
-            app.adblock.enabled = !app.adblock.enabled; app.prefs.edit().putBoolean("adblock", app.adblock.enabled).apply()
+            app.adblock.enabled = !app.adblock.enabled; app.prefs.edit { putBoolean("adblock", app.adblock.enabled) }
             seekBar.skipRanges = if (app.adblock.enabled) skips.map { it.start to it.end } else emptyList()
             toast("Ad blocking ${if (app.adblock.enabled) "on" else "off"}"); true }
         m.menu.add((if (app.prefs.getBoolean("hdr_passthrough", true)) "● " else "○ ") + "Native HDR output").setOnMenuItemClickListener {
-            app.prefs.edit().putBoolean("hdr_passthrough", !app.prefs.getBoolean("hdr_passthrough", true)).apply(); true }
+            app.prefs.edit { putBoolean("hdr_passthrough", !app.prefs.getBoolean("hdr_passthrough", true)) }; true }
         m.menu.add("Screenshot (full resolution)").setOnMenuItemClickListener { screenshot(); true }
         m.show()
     }
@@ -741,14 +773,14 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     private fun askUrl() {
         val e = EditText(this).apply { hint = "https://…"; setSingleLine() }
         android.app.AlertDialog.Builder(this).setTitle("Open URL or web page").setView(e)
-            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { open(Uri.parse(it)) } }
+            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { open(it.toUri()) } }
             .setNegativeButton("Cancel", null).show()
     }
 
     private fun findEmbedded() {
         val path = localPath ?: run { toast("Open a local file first"); return }
         toast("Scanning for embedded videos…")
-        bg.execute {
+        work {
             val found = runCatching { Carver.scan(path, File(cacheDir, "embedded")) }.getOrDefault(emptyList())
             ui.post { if (found.isEmpty()) toast("No embedded videos found") else { alternatives = found; toast("Found ${found.size}"); playEmbedded(0) } }
         }
@@ -773,7 +805,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         if (req != SAVE || res != RESULT_OK) return
         val item = alternatives.getOrNull(altIndex)
         toast("Saving…")
-        bg.execute {
+        work {
             val r = runCatching {
                 contentResolver.openOutputStream(dest)!!.use { out ->
                     when (item) {
@@ -807,7 +839,8 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
 
     // ========================================================== inspector ==
     private fun toggleInspector() {
-        if (inspector.visibility == View.VISIBLE) { inspector.animate().translationX(inspector.width.toFloat()).setDuration(200).withEndAction { inspector.visibility = View.GONE }.start(); return }
+        if (inspector.isVisible) { setSampling(false); inspector.animate().translationX(inspector.width.toFloat()).setDuration(200).withEndAction { inspector.visibility = View.GONE }.start(); return }
+        setSampling(true)
         buildInspector()
         inspector.visibility = View.VISIBLE; inspector.translationX = dp(380f); inspector.animate().translationX(0f).setDuration(220).start()
     }
@@ -883,7 +916,8 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     // ================================================================ PiP ==
     private fun pipParams(): PictureInPictureParams {
         val a = (mpv.double("video-params/aspect") ?: 16.0 / 9).coerceIn(1 / 2.39, 2.39)
-        val b = PictureInPictureParams.Builder().setAspectRatio(Rational((a * 1000).roundToInt(), 1000))
+        val hint = android.graphics.Rect().also { surface.getGlobalVisibleRect(it) }
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational((a * 1000).roundToInt(), 1000)).setSourceRectHint(hint)
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(!isPaused).setSeamlessResizeEnabled(true)
         return b.build()
     }
@@ -892,7 +926,7 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if (!isPaused && Build.VERSION.SDK_INT < 31) enterPip() }
     override fun onPictureInPictureModeChanged(pip: Boolean, cfg: Configuration) {
         super.onPictureInPictureModeChanged(pip, cfg)
-        if (pip) { setControls(false); inspector.visibility = View.GONE; pill.visibility = View.GONE } else pill.visibility = View.VISIBLE
+        if (pip) { setControls(false); setSampling(false); inspector.visibility = View.GONE; pill.visibility = View.GONE } else pill.visibility = View.VISIBLE
     }
 
     // ======================================================= audio focus ==
@@ -914,20 +948,14 @@ class PlayerActivity : Activity(), Mpv.Listener, SurfaceHolder.Callback {
         if (duration > 0) app.saveResume(u.toString() + if (alternatives.isNotEmpty()) "#$altIndex" else "", pos, duration)
     }
 
-    override fun onPause() {
-        super.onPause()
-        saveResume()
-        if (!isInPictureInPictureMode && Build.VERSION.SDK_INT >= 24 && !isPaused && !isChangingConfigurations) {
-            if (Build.VERSION.SDK_INT < 31) mpv.paused = true                       // < 12: no auto-PiP, so pause
-        }
-    }
+    override fun onPause() { super.onPause(); saveResume() }          // multi-window: keep playing while visible
 
     override fun onStop() { super.onStop(); if (!isInPictureInPictureMode) mpv.paused = true }
 
     override fun onDestroy() {
         saveResume()
         ui.removeCallbacksAndMessages(null)
-        Choreographer.getInstance().removeFrameCallback(frameCb)
+        setSampling(false)
         runCatching { unregisterReceiver(noisy) }
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
         audioFocus?.let { audio.abandonAudioFocusRequest(it) }

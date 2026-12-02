@@ -17,18 +17,63 @@ import java.io.File
  * the UI thread never blocks on frames.  Property changes arrive on mpv's event
  * thread and are re-posted to the main looper.
  */
-class Mpv(context: Context) {
+/** What the player UI needs from an engine (libmpv in the app, a recording fake in tests). */
+interface Player {
     interface Listener {
         fun onProperty(name: String, value: Any?) {}
         fun onEvent(id: Int) {}
         fun onEndFile(reason: Int) {}
         fun onLog(prefix: String, level: Int, text: String) {}
     }
+    val zeroCopy: Boolean
+    var paused: Boolean
+    fun addListener(l: Listener)
+    fun attach(s: Surface)
+    fun resize(w: Int, h: Int)
+    fun detach()
+    fun setZeroCopy(on: Boolean)
+    fun load(url: String, options: Map<String, String> = emptyMap())
+    fun cmd(vararg a: String): Result<Unit>
+    fun seek(t: Double, exact: Boolean = true): Result<Unit>
+    fun seekRel(d: Double): Result<Unit>
+    fun double(p: String): Double?
+    fun int(p: String): Int?
+    fun str(p: String): String?
+    fun set(p: String, v: String): Result<Unit>
+    fun tracks(): List<Track>
+    fun destroy()
 
-    val lib: MPVLib = MPVLib.create(context.applicationContext)
+    companion object {
+        /** Engine factory (tests swap in a fake). */
+        var factory: (Context) -> Player = { Mpv(it) }
+
+        /** mpv track-list JSON → core [Track]s. */
+        fun parseTracks(js: String?, gamma: String?, pf: String?): List<Track> {
+            val list = runCatching { Json.parse(js ?: return emptyList()) as List<*> }.getOrNull() ?: return emptyList()
+            return list.mapNotNull { e ->
+                val m = e as? Map<*, *> ?: return@mapNotNull null
+                fun s(k: String) = m[k] as? String
+                fun n(k: String) = (m[k] as? Number)
+                fun b(k: String) = m[k] == true
+                val type = s("type") ?: return@mapNotNull null
+                Track(id = n("id")?.toInt() ?: 0, type = type, codec = s("codec") ?: "", lang = s("lang"), title = s("title"),
+                    default = b("default"), forced = b("forced"), selected = b("selected"), albumArt = b("albumart") || b("image"),
+                    external = b("external"), width = n("demux-w")?.toInt() ?: 0, height = n("demux-h")?.toInt() ?: 0,
+                    fps = n("demux-fps")?.toDouble() ?: 0.0, bitrate = n("demux-bitrate")?.toLong() ?: 0,
+                    channels = n("demux-channel-count")?.toInt() ?: 0, sampleRate = n("demux-samplerate")?.toInt() ?: 0,
+                    profile = s("codec-profile"), hearingImpaired = b("hearing-impaired"), visualImpaired = b("visual-impaired"),
+                    pixelFormat = if (type == "video" && b("selected")) pf else null, gamma = if (type == "video" && b("selected")) gamma else null)
+            }
+        }
+    }
+}
+
+class Mpv(context: Context) : Player {
+
+    val lib: MPVLib = MPVLib.create(context.applicationContext) ?: error("libmpv failed to initialise")
     private val main = Handler(Looper.getMainLooper())
-    private val listeners = LinkedHashSet<Listener>()
-    var zeroCopy = false; private set
+    private val listeners = LinkedHashSet<Player.Listener>()
+    override var zeroCopy = false; private set
     @Volatile private var loadedSinceStart = true
     var surfaceAttached = false; private set
 
@@ -101,22 +146,21 @@ class Mpv(context: Context) {
             lib.observeProperty(p, f)
     }
 
-    private fun post(name: String, v: Any?) = main.post { listeners.forEach { it.onProperty(name, v) } }
+    private fun post(name: String, v: Any?) { main.post { listeners.forEach { it.onProperty(name, v) } } }
 
-    fun addListener(l: Listener) { listeners += l }
-    fun removeListener(l: Listener) { listeners -= l }
+    override fun addListener(l: Player.Listener) { listeners += l }
 
     // ---- surface ---------------------------------------------------------------
-    fun attach(s: Surface) {
+    override fun attach(s: Surface) {
         lib.attachSurface(s)
         surfaceAttached = true
         lib.setOptionString("force-window", "yes")
         lib.setPropertyString("vo", if (zeroCopy) "mediacodec_embed" else "gpu")
     }
 
-    fun resize(w: Int, h: Int) = lib.setPropertyString("android-surface-size", "${w}x$h")
+    override fun resize(w: Int, h: Int) = lib.setPropertyString("android-surface-size", "${w}x$h")
 
-    fun detach() {
+    override fun detach() {
         lib.setPropertyString("vo", "null")
         lib.setOptionString("force-window", "no")
         lib.detachSurface()
@@ -128,53 +172,35 @@ class Mpv(context: Context) {
      * Lowest power, and HDR metadata reaches the panel untouched – but no shaders
      * or burned-in subtitles.  Takes effect on the next load.
      */
-    fun setZeroCopy(on: Boolean) {
+    override fun setZeroCopy(on: Boolean) {
         zeroCopy = on
         lib.setOptionString("hwdec", if (on) "mediacodec" else "mediacodec-copy")
         if (surfaceAttached) lib.setPropertyString("vo", if (on) "mediacodec_embed" else "gpu")
     }
 
     // ---- transport ---------------------------------------------------------------
-    fun load(url: String, options: Map<String, String> = emptyMap()) {
+    override fun load(url: String, options: Map<String, String>) {
         val opts = options.entries.joinToString(",") { (k, v) -> "$k=%${v.toByteArray().size}%$v" }
         if (opts.isEmpty()) lib.command(arrayOf("loadfile", url)) else lib.command(arrayOf("loadfile", url, "replace", "-1", opts))
         lib.setPropertyBoolean("pause", false)
     }
 
-    fun cmd(vararg a: String) = runCatching { lib.command(arrayOf(*a)) }
-    fun seek(t: Double, exact: Boolean = true) = cmd("seek", "%.3f".format(java.util.Locale.ROOT, t), if (exact) "absolute+exact" else "absolute+keyframes")
-    fun seekRel(d: Double) = cmd("seek", "%.3f".format(java.util.Locale.ROOT, d), "relative+exact")
-    var paused: Boolean
+    override fun cmd(vararg a: String): Result<Unit> = runCatching { lib.command(arrayOf(*a)) }
+    override fun seek(t: Double, exact: Boolean) = cmd("seek", "%.3f".format(java.util.Locale.ROOT, t), if (exact) "absolute+exact" else "absolute+keyframes")
+    override fun seekRel(d: Double) = cmd("seek", "%.3f".format(java.util.Locale.ROOT, d), "relative+exact")
+    override var paused: Boolean
         get() = lib.getPropertyBoolean("pause") ?: true
         set(v) = lib.setPropertyBoolean("pause", v)
 
-    fun double(p: String) = runCatching { lib.getPropertyDouble(p) }.getOrNull()
-    fun int(p: String) = runCatching { lib.getPropertyInt(p) }.getOrNull()
-    fun str(p: String) = runCatching { lib.getPropertyString(p) }.getOrNull()
-    fun set(p: String, v: String) = runCatching { lib.setPropertyString(p, v) }
+    override fun double(p: String) = runCatching { lib.getPropertyDouble(p) }.getOrNull()
+    override fun int(p: String) = runCatching { lib.getPropertyInt(p) }.getOrNull()
+    override fun str(p: String) = runCatching { lib.getPropertyString(p) }.getOrNull()
+    override fun set(p: String, v: String): Result<Unit> = runCatching { lib.setPropertyString(p, v) }
 
     /** mpv's track-list (serialised as JSON) → core [Track]s. */
-    fun tracks(): List<Track> {
-        val js = str("track-list") ?: return emptyList()
-        val list = runCatching { Json.parse(js) as List<*> }.getOrNull() ?: return emptyList()
-        val gamma = str("video-params/gamma"); val pf = str("video-params/pixelformat")
-        return list.mapNotNull { e ->
-            val m = e as? Map<*, *> ?: return@mapNotNull null
-            fun s(k: String) = m[k] as? String
-            fun n(k: String) = (m[k] as? Number)
-            fun b(k: String) = m[k] == true
-            val type = s("type") ?: return@mapNotNull null
-            Track(id = n("id")?.toInt() ?: 0, type = type, codec = s("codec") ?: "", lang = s("lang"), title = s("title"),
-                default = b("default"), forced = b("forced"), selected = b("selected"), albumArt = b("albumart") || b("image"),
-                external = b("external"), width = n("demux-w")?.toInt() ?: 0, height = n("demux-h")?.toInt() ?: 0,
-                fps = n("demux-fps")?.toDouble() ?: 0.0, bitrate = n("demux-bitrate")?.toLong() ?: 0,
-                channels = n("demux-channel-count")?.toInt() ?: 0, sampleRate = n("demux-samplerate")?.toInt() ?: 0,
-                profile = s("codec-profile"), hearingImpaired = b("hearing-impaired"), visualImpaired = b("visual-impaired"),
-                pixelFormat = if (type == "video" && b("selected")) pf else null, gamma = if (type == "video" && b("selected")) gamma else null)
-        }
-    }
+    override fun tracks(): List<Track> = Player.parseTracks(str("track-list"), str("video-params/gamma"), str("video-params/pixelformat"))
 
-    fun destroy() {
+    override fun destroy() {
         listeners.clear()
         runCatching { lib.destroy() }
     }
