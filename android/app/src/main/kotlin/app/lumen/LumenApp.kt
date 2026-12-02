@@ -8,7 +8,7 @@ import app.lumen.core.AdBlock
 import java.io.File
 import java.security.MessageDigest
 
-class LumenApp : Application() {
+open class LumenApp : Application() {
     lateinit var prefs: SharedPreferences; private set
     lateinit var adblock: AdBlock; private set
 

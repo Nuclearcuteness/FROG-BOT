@@ -145,3 +145,20 @@ dvd-native/build.sh            # optional: rebuilds the JNI libraries (needs NDK
 Release signing reads `LUMEN_STORE_FILE`, `LUMEN_STORE_PASSWORD`, `LUMEN_KEY_ALIAS`, `LUMEN_KEY_PASSWORD`.
 
 Tested with JVM tests (core, including real libdvdnav on an authored ISO) and Robolectric (app). It has not been run on a physical device or emulator.
+
+## FrogMode Goo (`android/frog/`)
+
+A from-scratch rebuild of FrogMode on the Lumen player and the goo design system. It keeps FrogMode's frogs, colour worlds and layout: header, genre chips, swipeable feature cards, shelves, and a dock with Home, Search, Downloads, Library and Settings.
+
+| Mode | Catalogue | Plays / opens |
+|---|---|---|
+| Anime, Manga | AniList (adult titles excluded) | official streaming / reading services, YouTube trailers |
+| Movies | Apple's top-movie charts, your upcoming-titles seed | official trailers in Lumen, Apple TV / JustWatch |
+| TV | TVmaze: today, schedules, seasons | network sites, IMDb, JustWatch |
+| Live TV | iptv-org public channel index (no adult/closed channels) + your M3U playlists | in Lumen, with each stream's headers |
+| Music | artists' Bandcamp pages (bundled directory), Live Music Archive, netlabels | in Lumen as playlists; playlists of your own |
+| Audiobooks | LibriVox (public domain) via the Internet Archive | in Lumen, chapters as a playlist, downloadable |
+
+Each mode re-tints the goo, the pond background and the dock live. A colour wheel in Settings → Look re-tints a mode your way. There's an offline seed for first launch, and an on-disk cache so anything you've opened works offline. It installs next to Lumen (`com.frogmode.goo`).
+
+Build: `./gradlew :frog:assembleRelease`. To run the screenshot tour against the live services: `./gradlew :frog:testDebugUnitTest --tests com.frogmode.goo.FrogShots -Pfrog.net=1`. Screenshots are in `docs/frogmode/`.

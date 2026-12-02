@@ -8,4 +8,4 @@ dependencyResolutionManagement {
         mavenCentral() }
 }
 rootProject.name = "Lumen"
-include(":core", ":app")
+include(":core", ":app", ":frog")

@@ -245,3 +245,33 @@ class SlimeShots {
         save(a, "library")
     }
 }
+
+/** Other apps (FrogMode) hand Lumen a playlist with headers: it plays in order and advances by itself. */
+@RunWith(RobolectricTestRunner::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+@Config(sdk = [34])
+class PlaylistHandOffTest {
+    @Before fun setUp() {
+        android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, 0f)
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+    }
+    @After fun tearDown() { Player.factory = { Mpv(it) } }
+
+    @Test fun playsHandedOverPlaylistInOrderWithHeaders() {
+        val fake = FakePlayer(); Player.factory = { fake }
+        val urls = arrayListOf("https://archive.org/download/x/01.mp3", "https://archive.org/download/x/02.mp3")
+        val i = Intent(Intent.ACTION_VIEW).setClassName("app.lumen.player", "app.lumen.PlayerActivity")
+            .putStringArrayListExtra(PlayerExtras.PLAYLIST, urls).putStringArrayListExtra(PlayerExtras.PLAYLIST_TITLES, arrayListOf("One", "Two"))
+            .putExtra(PlayerExtras.HEADERS, android.os.Bundle().apply { putString("User-Agent", "FrogMode"); putString("Referer", "https://example.org/") })
+        val c = Robolectric.buildActivity(PlayerActivity::class.java, i).setup()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        assertEquals(urls[0], fake.loads[0].first)
+        assertEquals("FrogMode", fake.loads[0].second["user-agent"])
+        assertEquals("https://example.org/", fake.loads[0].second["referrer"])
+        fake.event(Mpv.EV_FILE_LOADED)
+        fake.listener!!.onEndFile(Mpv.END_EOF)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        assertEquals("advances to the next entry", urls[1], fake.loads.last().first)
+        c.pause().stop().destroy()
+    }
+}

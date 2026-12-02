@@ -64,11 +64,11 @@ object Theme {
     fun gooFor(h: Float, s: Float) = hsv(h, .1f + .9f * s, .97f)
 
     /** Re-tint everything: [h] hue in degrees, [s] wheel radius 0..1 (centre = clear, edge = vivid). */
-    fun setGoo(h: Float, s: Float) {
+    fun setGoo(h: Float, s: Float, pond: Float? = null) {
         hue = h; sat = s.coerceIn(0f, 1f)
         val gs = .1f + .9f * sat
         val dist = abs(((h - DEFAULT_HUE) % 360f + 540f) % 360f - 180f)          // 0 at mint … 180 opposite
-        pondHue = h + 44f * (1f - dist / 180f)
+        pondHue = pond ?: (h + 44f * (1f - dist / 180f))
         GOO = hsv(h, gs, .97f)
         GOO_HI = hsv(h, gs * .26f, 1f)
         GLINT = hsv(h, gs * .58f, 1f)
@@ -606,6 +606,37 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
             "disc" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); f.addCircle(cx, cy, s * .2f, Path.Direction.CW) }
             "shield" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx + .7f * s, cy - .5f * s); k.lineTo(cx + .6f * s, cy + .3f * s); k.lineTo(cx, cy + .8f * s); k.lineTo(cx - .6f * s, cy + .3f * s); k.lineTo(cx - .7f * s, cy - .5f * s); k.close() }
             "palette" -> { k.addCircle(cx, cy, .8f * s, Path.Direction.CW); for ((dx, dy) in listOf(-.35f to -.2f, .1f to -.42f, .4f to -.02f)) f.addCircle(cx + dx * s, cy + dy * s, s * .15f, Path.Direction.CW); f.addCircle(cx - .05f * s, cy + .38f * s, s * .2f, Path.Direction.CW) }
+            "bell" -> { k.moveTo(cx - .5f * s, cy + .36f * s); k.cubicTo(cx - .5f * s, cy - .1f * s, cx - .5f * s, cy - .72f * s, cx, cy - .72f * s)
+                k.cubicTo(cx + .5f * s, cy - .72f * s, cx + .5f * s, cy - .1f * s, cx + .5f * s, cy + .36f * s); k.lineTo(cx + .7f * s, cy + .5f * s); k.lineTo(cx - .7f * s, cy + .5f * s); k.close()
+                f.addCircle(cx, cy + .74f * s, .15f * s, Path.Direction.CW) }
+            "dice" -> { k.addRoundRect(box(-.75f, -.75f, .75f, .75f), .28f * s, .28f * s, Path.Direction.CW)
+                for ((dx, dy) in listOf(-.36f to -.36f, .36f to .36f, 0f to 0f, .36f to -.36f, -.36f to .36f)) f.addCircle(cx + dx * s, cy + dy * s, .12f * s, Path.Direction.CW) }
+            "calendar" -> { k.addRoundRect(box(-.75f, -.6f, .75f, .75f), .2f * s, .2f * s, Path.Direction.CW); k.moveTo(cx - .75f * s, cy - .2f * s); k.lineTo(cx + .75f * s, cy - .2f * s)
+                for (x in floatArrayOf(-.38f, .38f)) { k.moveTo(cx + x * s, cy - .85f * s); k.lineTo(cx + x * s, cy - .45f * s) }
+                for (x in floatArrayOf(-.38f, 0f, .38f)) f.addCircle(cx + x * s, cy + .25f * s, .09f * s, Path.Direction.CW) }
+            "home" -> { k.moveTo(cx - .8f * s, cy - .02f * s); k.lineTo(cx, cy - .75f * s); k.lineTo(cx + .8f * s, cy - .02f * s)
+                k.moveTo(cx - .55f * s, cy - .22f * s); k.lineTo(cx - .55f * s, cy + .72f * s); k.lineTo(cx + .55f * s, cy + .72f * s); k.lineTo(cx + .55f * s, cy - .22f * s)
+                k.moveTo(cx - .15f * s, cy + .72f * s); k.lineTo(cx - .15f * s, cy + .3f * s); k.lineTo(cx + .15f * s, cy + .3f * s); k.lineTo(cx + .15f * s, cy + .72f * s) }
+            "search" -> { k.addCircle(cx - .15f * s, cy - .15f * s, .5f * s, Path.Direction.CW); k.moveTo(cx + .22f * s, cy + .22f * s); k.lineTo(cx + .72f * s, cy + .72f * s) }
+            "download" -> { k.moveTo(cx, cy - .78f * s); k.lineTo(cx, cy + .22f * s); k.moveTo(cx - .42f * s, cy - .2f * s); k.lineTo(cx, cy + .22f * s); k.lineTo(cx + .42f * s, cy - .2f * s)
+                k.moveTo(cx - .72f * s, cy + .72f * s); k.lineTo(cx + .72f * s, cy + .72f * s) }
+            "library" -> { k.addRoundRect(box(-.5f, -.62f, .75f, .75f), .14f * s, .14f * s, Path.Direction.CW); k.moveTo(cx - .78f * s, cy - .35f * s); k.lineTo(cx - .78f * s, cy + .75f * s); k.lineTo(cx + .45f * s, cy + .75f * s)
+                f.moveTo(cx + .02f * s, cy - .62f * s); f.lineTo(cx + .45f * s, cy - .62f * s); f.lineTo(cx + .45f * s, cy + .12f * s); f.lineTo(cx + .235f * s, cy - .05f * s); f.lineTo(cx + .02f * s, cy + .12f * s); f.close() }
+            "settings" -> { k.addCircle(cx, cy, .26f * s, Path.Direction.CW); k.addCircle(cx, cy, .56f * s, Path.Direction.CW)
+                for (i in 0 until 8) { val a = i * Math.PI / 4; val c0 = kotlin.math.cos(a).toFloat(); val s0 = kotlin.math.sin(a).toFloat(); k.moveTo(cx + c0 * .58f * s, cy + s0 * .58f * s); k.lineTo(cx + c0 * .82f * s, cy + s0 * .82f * s) } }
+            "heart", "heart-o" -> { val h = if (icon == "heart") f else k; h.moveTo(cx, cy + .7f * s); h.cubicTo(cx - .95f * s, cy + .02f * s, cx - .72f * s, cy - .8f * s, cx, cy - .32f * s); h.cubicTo(cx + .72f * s, cy - .8f * s, cx + .95f * s, cy + .02f * s, cx, cy + .7f * s); h.close() }
+            "plus" -> { k.moveTo(cx, cy - .7f * s); k.lineTo(cx, cy + .7f * s); k.moveTo(cx - .7f * s, cy); k.lineTo(cx + .7f * s, cy) }
+            "wrench" -> { k.moveTo(cx - .68f * s, cy + .68f * s); k.lineTo(cx + .02f * s, cy - .02f * s); k.addArc(box(-.1f, -.85f, .85f, .1f), 120f, 300f) }
+            "arrow" -> { k.moveTo(cx - .55f * s, cy + .55f * s); k.lineTo(cx + .55f * s, cy - .55f * s); k.moveTo(cx - .12f * s, cy - .55f * s); k.lineTo(cx + .55f * s, cy - .55f * s); k.lineTo(cx + .55f * s, cy + .12f * s) }
+            "grid" -> for ((x, y) in listOf(-.72f to -.72f, .12f to -.72f, -.72f to .12f, .12f to .12f)) k.addRoundRect(box(x, y, x + .6f, y + .6f), .12f * s, .12f * s, Path.Direction.CW)
+            "film" -> { k.addRoundRect(box(-.8f, -.58f, .8f, .58f), .18f * s, .18f * s, Path.Direction.CW); f.moveTo(cx - .2f * s, cy - .28f * s); f.lineTo(cx + .32f * s, cy); f.lineTo(cx - .2f * s, cy + .28f * s); f.close() }
+            "external" -> { k.moveTo(cx + .1f * s, cy - .7f * s); k.lineTo(cx + .7f * s, cy - .7f * s); k.lineTo(cx + .7f * s, cy - .1f * s); k.moveTo(cx + .7f * s, cy - .7f * s); k.lineTo(cx - .05f * s, cy + .05f * s)
+                k.moveTo(cx + .45f * s, cy + .2f * s); k.lineTo(cx + .45f * s, cy + .7f * s); k.lineTo(cx - .7f * s, cy + .7f * s); k.lineTo(cx - .7f * s, cy - .45f * s); k.lineTo(cx - .2f * s, cy - .45f * s) }
+            "trash" -> { k.moveTo(cx - .7f * s, cy - .5f * s); k.lineTo(cx + .7f * s, cy - .5f * s); k.moveTo(cx - .25f * s, cy - .5f * s); k.lineTo(cx - .2f * s, cy - .75f * s); k.lineTo(cx + .2f * s, cy - .75f * s); k.lineTo(cx + .25f * s, cy - .5f * s)
+                k.moveTo(cx - .52f * s, cy - .5f * s); k.lineTo(cx - .42f * s, cy + .75f * s); k.lineTo(cx + .42f * s, cy + .75f * s); k.lineTo(cx + .52f * s, cy - .5f * s) }
+            "chevron" -> { k.moveTo(cx + .25f * s, cy - .62f * s); k.lineTo(cx - .35f * s, cy); k.lineTo(cx + .25f * s, cy + .62f * s) }
+            "check" -> { k.moveTo(cx - .6f * s, cy + .02f * s); k.lineTo(cx - .15f * s, cy + .45f * s); k.lineTo(cx + .62f * s, cy - .45f * s) }
+            "music" -> { k.moveTo(cx - .2f * s, cy + .5f * s); k.lineTo(cx - .2f * s, cy - .72f * s); k.lineTo(cx + .6f * s, cy - .5f * s); f.addCircle(cx - .42f * s, cy + .5f * s, .24f * s, Path.Direction.CW) }
             "save" -> { k.moveTo(cx, cy - .8f * s); k.lineTo(cx, cy + .3f * s); k.moveTo(cx - .4f * s, cy - .1f * s); k.lineTo(cx, cy + .3f * s); k.lineTo(cx + .4f * s, cy - .1f * s); k.moveTo(cx - .8f * s, cy + .75f * s); k.lineTo(cx + .8f * s, cy + .75f * s) }
         }
         p.strokeWidth = max(dp(2f), s * 0.17f); p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND

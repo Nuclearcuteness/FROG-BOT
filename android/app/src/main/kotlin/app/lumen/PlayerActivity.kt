@@ -92,6 +92,23 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Extras other apps (FrogMode) use to hand Lumen a ready stream: a title, HTTP headers,
+ * cover art for audio, and an optional playlist that advances by itself.
+ */
+object PlayerExtras {
+    const val TITLE = "lumen.title"
+    const val SUBTITLE = "lumen.subtitle"
+    /** Bundle of HTTP headers: User-Agent, Referer, anything else. */
+    const val HEADERS = "lumen.headers"
+    /** Play the data URI as-is (a known stream): no page scraping first. */
+    const val DIRECT = "lumen.direct"
+    const val ARTWORK = "lumen.artwork"
+    const val PLAYLIST = "lumen.playlist"                 // ArrayList<String> of URLs
+    const val PLAYLIST_TITLES = "lumen.playlist.titles"   // ArrayList<String>, same length
+    const val INDEX = "lumen.playlist.index"
+}
+
 class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdController.Host {
     private lateinit var app: LumenApp
     private lateinit var mpv: Player
@@ -144,6 +161,11 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private var alternatives: List<Any> = emptyList()   // Embedded or Source
     private var altIndex = 0
     private var extraOpts: Map<String, String> = emptyMap()
+    private var playlist: List<Pair<String, String>> = emptyList()
+    private var plIndex = 0
+    private var directHeaders: Map<String, String> = emptyMap()
+    private var directSubtitle: String? = null
+    private var artworkView: ImageView? = null
     private var proxy: HlsProxy? = null
     private val skipper = Skipper()
     private var skips: List<SkipRange> = emptyList()
@@ -301,8 +323,61 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
                 ?: i.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }?.toUri()
             else -> i?.data
         }
+        val urls = i?.getStringArrayListExtra(PlayerExtras.PLAYLIST)
+        val headers = i?.getBundleExtra(PlayerExtras.HEADERS)?.let { b -> b.keySet().associateWith { b.getString(it).orEmpty() } }.orEmpty()
+        directSubtitle = i?.getStringExtra(PlayerExtras.SUBTITLE)
+        i?.getStringExtra(PlayerExtras.ARTWORK)?.let { loadArtwork(it) } ?: artworkView?.let { it.setImageDrawable(null); it.visibility = View.GONE }
+        if (!urls.isNullOrEmpty()) {
+            val titles = i.getStringArrayListExtra(PlayerExtras.PLAYLIST_TITLES).orEmpty()
+            playlist = urls.mapIndexed { n, u -> u to (titles.getOrNull(n) ?: u.substringAfterLast('/')) }
+            directHeaders = headers
+            playAt(i.getIntExtra(PlayerExtras.INDEX, 0).coerceIn(0, playlist.lastIndex)); return
+        }
+        playlist = emptyList()
         if (uri == null) { if (current == null) finish(); return }
+        if (i?.getBooleanExtra(PlayerExtras.DIRECT, false) == true) {
+            directHeaders = headers
+            openDirect(uri, i.getStringExtra(PlayerExtras.TITLE) ?: uri.lastPathSegment.orEmpty()); return
+        }
         open(uri)
+    }
+
+    /** Next entry of a handed-over playlist. */
+    private fun playAt(n: Int) {
+        plIndex = n
+        val (url, title) = playlist[n]
+        openDirect(url.toUri(), title)
+        if (playlist.size > 1) badgeView.text = listOfNotNull(directSubtitle, "${n + 1} / ${playlist.size}").joinToString("  ·  ")
+    }
+
+    /** A known stream from another app: play it as-is with its headers (no scraping). */
+    private fun openDirect(uri: Uri, title: String) {
+        saveResume()
+        current = uri; webSource = null; alternatives = emptyList(); altIndex = 0
+        skips = emptyList(); skipper.ranges = emptyList(); seekBar.skipRanges = emptyList(); seekBar.chapters = emptyList()
+        dvdLayer.visibility = View.GONE
+        if (dvd.active) { dvd.close(); dvdMenuBtn.visibility = View.GONE }
+        pfd?.close(); pfd = null; localPath = null
+        displayTitle = title
+        titleView.text = title
+        badgeView.text = directSubtitle ?: "Stream"
+        extraOpts = directHeaders.mapNotNull { (k, v) -> when (k.lowercase()) { "referer", "referrer" -> "referrer" to v; "user-agent" -> "user-agent" to v; else -> null } }.toMap() +
+            (directHeaders.filterKeys { it.lowercase() !in setOf("referer", "referrer", "user-agent") }.takeIf { it.isNotEmpty() }
+                ?.let { h -> mapOf("http-header-fields" to h.entries.joinToString(",") { "${it.key}: ${it.value.replace(",", "\\,")}" }) } ?: emptyMap())
+        app.remember(uri.toString(), title)
+        start(uri.toString(), tag = "Stream")
+    }
+
+    /** Cover art behind the controls while an audio stream plays. */
+    private fun loadArtwork(url: String) {
+        val v = artworkView ?: ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; alpha = .95f }.also { iv ->
+            artworkView = iv; root.addView(iv, 1, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(48f).toInt(), dp(64f).toInt(), dp(48f).toInt(), dp(120f).toInt()) })
+        }
+        v.visibility = View.GONE
+        work {
+            val bm = runCatching { java.net.URL(url).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() ?: return@work
+            ui.post { v.setImageBitmap(bm); v.visibility = View.VISIBLE }
+        }
     }
 
     private fun open(uri: Uri) {
@@ -405,6 +480,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
 
     override fun onEndFile(reason: Int) {
         if (dvd.active) return                                 // DVD segments end at stills/jumps; the VM decides
+        if (reason == Mpv.END_EOF && playlist.isNotEmpty() && plIndex + 1 < playlist.size) { ui.post { playAt(plIndex + 1) }; return }
         if (reason == Mpv.END_ERROR) {
             // couldn't play it directly: maybe it hides videos inside
             val path = localPath
@@ -429,7 +505,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             "pause" -> (value as? Boolean)?.let { isPaused = it; playBtn.icon = if (it) "play" else "pause"; updatePip(); if (it) bumpControls() }
             "demuxer-cache-time" -> (value as? Double)?.let { seekBar.set(buffered = it) }
             "paused-for-cache" -> stalled = value == true
-            "track-list", "video-params/gamma", "video-params/pixelformat" -> if (!loading) refreshTracks()
+            "track-list", "video-params/gamma", "video-params/pixelformat" -> { if (!loading) refreshTracks(); artworkView?.let { a -> if (mpv.tracks().any { it.type == "video" && !it.albumArt }) a.visibility = View.GONE } }
             "chapter-list" -> chapters()
             "container-fps" -> (value as? Double)?.let { matchFrameRate(it) }
             "video-params/aspect" -> updatePip()
@@ -828,6 +904,10 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             m.header("DVD titles")
             for ((n, dur, ch) in s.titles()) m.item("Title $n  ·  $ch ch", checked = n == t.title, detail = fmtTime(dur, true)) { s.playTitle(n) }
             m.item("DVD menu") { s.menuCall() }
+        }
+        if (playlist.size > 1) {
+            m.header("Up next")
+            playlist.forEachIndexed { n, (_, t) -> m.item(t, checked = n == plIndex, detail = "${n + 1}") { playAt(n) } }
         }
         if (alternatives.size > 1) {
             m.header(if (alternatives.first() is Embedded) "Embedded videos" else "Videos on this page")

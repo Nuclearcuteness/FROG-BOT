@@ -1,0 +1,134 @@
+[
+  {
+    "mode": "movie",
+    "id": 1368337,
+    "title": "The Odyssey",
+    "date": "2026-07-15",
+    "score": 80,
+    "poster": "/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+    "backdrop": "/r57L2UBLPKcHdZQYg8tagv9XqK2.jpg",
+    "overview": "Odysseus, the legendary King of Ithaca, embarks on a long and perilous journey home following the Trojan War.",
+    "genres": [12, 28, 14]
+  },
+  {
+    "mode": "movie",
+    "id": 1300968,
+    "title": "The Hunger Games: Sunrise on the Reaping",
+    "date": "2026-11-18",
+    "score": 73,
+    "poster": "/jNcZH8yplxttRlf0wwqfGGMKHxX.jpg",
+    "backdrop": "/aqFZcr2dxSZ2UwWSo1WC6C0rwDf.jpg",
+    "overview": "Return to Panem 24 years before the original Hunger Games, on the morning of the Second Quarter Quell.",
+    "genres": [878, 28, 12]
+  },
+  {
+    "mode": "movie",
+    "id": 1003596,
+    "title": "Avengers: Doomsday",
+    "date": "2026-12-16",
+    "score": 0,
+    "poster": "/1zqWkLwC1zLBBBtIWzmkmWeMWnT.jpg",
+    "backdrop": "/9N21RJNwDuYJP5M0Of3mN4xG3IA.jpg",
+    "overview": "Heroes from three distinct universes face an existential threat unlike anything they have encountered.",
+    "genres": [878, 28, 12]
+  },
+  {
+    "mode": "movie",
+    "id": 1185344,
+    "title": "The Beast",
+    "date": "2026-10-08",
+    "score": 51,
+    "poster": "/ocg5JfJP19fodcv5uQUApkmZMdI.jpg",
+    "backdrop": "/r5RYEmZzm1Z6imS7XfiKPnMlyc7.jpg",
+    "overview": "A coordinated coup forces the president to fight back using the classified capabilities of his armored limousine.",
+    "genres": [28, 53]
+  },
+  {
+    "mode": "movie",
+    "id": 969681,
+    "title": "Spider-Man: Brand New Day",
+    "date": "2026-07-29",
+    "score": 85,
+    "poster": "/bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg",
+    "backdrop": "/r08LxMJCbf1SiJIWeyH9aJmdqwC.jpg",
+    "overview": "Peter Parker fights crime in a world that no longer remembers him while a shocking new threat closes in.",
+    "genres": [878, 28, 12]
+  },
+  {
+    "mode": "movie",
+    "id": 1423191,
+    "title": "Resident Evil",
+    "date": "2026-09-16",
+    "score": 75,
+    "poster": "/gAgWJhUSQWCgtKR8170nMkYlBda.jpg",
+    "backdrop": "/3icyRAqgakNcQn6aDVz9libFmBA.jpg",
+    "overview": "A medical courier fights for survival as one horrifying night collapses around him in chaos.",
+    "genres": [27, 878, 12]
+  },
+  {
+    "mode": "tv",
+    "id": 84773,
+    "title": "The Lord of the Rings: The Rings of Power",
+    "date": "2022-09-01",
+    "score": 72,
+    "poster": "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg",
+    "backdrop": "/i1phX1JpaqSnHBBGta6LBFYVCZq.jpg",
+    "overview": "An ensemble of characters confronts the re-emergence of evil in Middle-earth.",
+    "genres": [10759, 10765]
+  },
+  {
+    "mode": "tv",
+    "id": 291507,
+    "title": "The Body",
+    "date": "2026-11-11",
+    "score": 79,
+    "poster": "/zleCYDRbW5mKwgZwVK4SNIrKXWx.jpg",
+    "backdrop": "/hYJqUoXRZnodGxgVZTM8uwr5kbC.jpg",
+    "overview": "On Halloween night, an all-girls dance squad tumbles into guilt, unholy desires and ghostly visions.",
+    "genres": [9648, 18]
+  },
+  {
+    "mode": "tv",
+    "id": 213375,
+    "title": "VisionQuest",
+    "date": "2026-10-13",
+    "score": 83,
+    "poster": "/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg",
+    "backdrop": "/uoXXbN2PrOxH6UKyP7kYwmGpAAP.jpg",
+    "overview": "With a bounty on his head, Vision must confront his nature and resist Ultron's influence to survive.",
+    "genres": [10765, 18]
+  },
+  {
+    "mode": "tv",
+    "id": 254630,
+    "title": "12 12 12",
+    "date": "2026-11-12",
+    "score": 61,
+    "poster": "/8q6BvFQuKM1Rud4E9NQDaMGy9EL.jpg",
+    "backdrop": "/tjy25xpiFeo2gahl7N0hoxbRtG7.jpg",
+    "overview": "An FBI agent and a career criminal face off in a deadly game of cat and mouse across Europe.",
+    "genres": [10759, 80, 18]
+  },
+  {
+    "mode": "tv",
+    "id": 247718,
+    "title": "MobLand",
+    "date": "2025-03-30",
+    "score": 87,
+    "poster": "/5Xc7WpWsgflfgEMoBlf9TmWhfbH.jpg",
+    "backdrop": "/h0OC7ouop8YLwbAVfS3UUE2Lw4T.jpg",
+    "overview": "Two mob families clash in a war that threatens to topple empires and lives.",
+    "genres": [80, 18]
+  },
+  {
+    "mode": "tv",
+    "id": 259909,
+    "title": "Dexter: Resurrection",
+    "date": "2025-07-13",
+    "score": 85,
+    "poster": "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg",
+    "backdrop": "/vcpj6rRDS93ImHCLPY8bwBuFGjR.jpg",
+    "overview": "Dexter Morgan chases a missing Harrison to New York City while Angel Batista follows their trail from Miami.",
+    "genres": [80, 18, 9648]
+  }
+]
