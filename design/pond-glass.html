@@ -1,0 +1,436 @@
+<title>Pond Glass Resume</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one cinematic stage (hero + first shelf + floating nav) beside the tuning panel; hand-off specs underneath.
+   Deliberately single dark look: the brief defines FrogMode as a dark pond canvas. */
+:root {
+  color-scheme: dark;
+  --pond: #071014;        /* canvas */
+  --card: #101D22;        /* cards, sheets, matte utility */
+  --card-hi: #18292F;
+  --text: #ECF5F0;
+  --text-2: #A8BBB5;
+  --gel: #A7F76A;         /* Active Gel accent */
+  --glint: #BFFFD8;       /* cool mint specular */
+  --ink: #102012;         /* dark-on-accent */
+  --shoulder: #2F6B4A;    /* darker teal shoulder under the gel */
+  --seam: #5FB43A;        /* richer lower seam */
+  --glass: rgba(14, 28, 31, .88);
+  --rim: rgba(236, 245, 240, .16);
+  --font: system-ui, "Roboto", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Roboto Mono", "SFMono-Regular", Menlo, monospace;
+  --press: 100ms;  --settle: 200ms;  --glide: 210ms;
+  --settle-ease: cubic-bezier(.3, 1.35, .55, 1);  /* one damped overshoot, no bounce train */
+}
+@property --gx { syntax: "<percentage>"; inherits: false; initial-value: 24%; }
+@property --gy { syntax: "<percentage>"; inherits: false; initial-value: 20%; }
+
+html, body { background: var(--pond); color: var(--text); }
+body { font: 15px/1.5 var(--font); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 32px; }
+header h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--text-2); max-width: 64ch; }
+
+.top { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .top { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- stage ---------- */
+.stage { position: relative; border-radius: 22px; overflow: hidden; background: var(--pond);
+  box-shadow: 0 0 0 1px rgba(236,245,240,.06); }
+.art { position: absolute; inset: 0 0 auto 0; height: 430px; }
+.art::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(7,16,20,.94) 0%, rgba(7,16,20,.72) 34%, rgba(7,16,20,0) 70%),
+              linear-gradient(0deg, var(--pond) 0%, rgba(7,16,20,.6) 22%, rgba(7,16,20,0) 55%); }
+.art[data-art="bright"] { background:
+  radial-gradient(60% 70% at 78% 30%, #FFD36B 0 18%, #FF8A3D 40%, transparent 72%),
+  radial-gradient(40% 40% at 60% 75%, #FF4E6A 0, transparent 70%),
+  linear-gradient(180deg, #FFB45A, #F2614C 60%, #7A2A4F); }
+.art[data-art="dark"] { background:
+  radial-gradient(30% 30% at 74% 36%, #3B4F8F 0, transparent 70%),
+  radial-gradient(70% 60% at 85% 80%, #17203D 0, transparent 70%),
+  linear-gradient(180deg, #0B1022, #05070F); }
+.art[data-art="green"] { background:
+  radial-gradient(35% 45% at 72% 40%, #C8FF7A 0, #6CD44C 35%, transparent 70%),
+  linear-gradient(160deg, #1F6B3A, #0E3B26 60%, #072016); }
+.art[data-art="missing"] { background:
+  radial-gradient(50% 60% at 75% 40%, rgba(80,160,150,.18), transparent 70%), var(--card); }
+.art[data-art="missing"]::before { content: "No artwork"; position: absolute; right: 12%; top: 34%;
+  color: var(--text-2); font-size: 13px; letter-spacing: .06em; padding: 6px 10px; border: 1px dashed var(--rim); border-radius: 8px; }
+
+/* floating Pond Glass nav (shared chrome) */
+.nav { position: relative; z-index: 2; margin: 18px 20px 0; display: flex; gap: 4px; width: fit-content;
+  padding: 5px; border-radius: 22px; background: var(--glass);
+  box-shadow: inset 1px 1px 0 var(--rim), inset 0 -1px 0 rgba(0,0,0,.45), 0 8px 24px rgba(0,0,0,.35); }
+.glass .nav { -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); }
+.nav button { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px;
+  border: 0; border-radius: 17px; background: none; color: var(--text-2); font: 500 14px var(--font); cursor: pointer; }
+.nav button[aria-current="page"] { color: var(--text); }
+.nav button svg { width: 20px; height: 20px; }
+.nav button[aria-current="page"] svg { color: var(--gel); }
+.nav .pill { position: absolute; z-index: 0; top: 5px; height: 48px; border-radius: 17px; background: #23383E;
+  box-shadow: inset 1px 1px 0 rgba(236,245,240,.12); transition: left var(--glide) cubic-bezier(.3,1.15,.5,1), width var(--glide) cubic-bezier(.3,1.15,.5,1); }
+
+.hero { position: relative; z-index: 1; padding: 92px 32px 28px; max-width: 520px; display: grid; gap: 10px; }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
+.hero h2 { margin: 0; font-size: clamp(28px, 4.2vw, 36px); line-height: 1.12; font-weight: 600; text-wrap: balance; }
+.meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.actions { display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+
+/* ---------- Active Gel: the signature ---------- */
+.gel { --sx: 1; --sy: 1; --lift: 1;
+  position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 26px 0 20px;
+  border: 0; border-radius: 999px; cursor: pointer; color: var(--ink); font: 600 16px var(--font);
+  transform: scale(calc(var(--sx) * var(--lift)), calc(var(--sy) * var(--lift)));
+  transition: transform var(--settle) var(--settle-ease), --gx var(--settle) ease-out, --gy var(--settle) ease-out;
+  background: var(--gel);
+  box-shadow: 0 2px 0 var(--shoulder), 0 10px 22px -10px rgba(0,0,0,.7); }
+.glass .gel {
+  background:
+    radial-gradient(34% 46% at var(--gx) var(--gy), rgba(191,255,216,.95) 0%, rgba(191,255,216,.35) 45%, rgba(191,255,216,0) 72%),
+    linear-gradient(180deg, #BCFB8A 0%, var(--gel) 46%, #93E55A 82%, var(--seam) 100%);
+  box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(47,107,74,.55), inset 0 -1px 0 var(--seam),
+              0 2px 0 var(--shoulder), 0 12px 24px -12px rgba(0,0,0,.75); }
+.gel svg { width: 20px; height: 20px; flex: none; }
+.gel .lbl { position: relative; }                       /* label never moves with the glint */
+.gel:active, .gel.is-pressed { --sx: .985; --sy: .972; --gx: 30%; --gy: 30%;
+  transition: transform var(--press) cubic-bezier(.4,0,1,1), --gx var(--press) linear, --gy var(--press) linear; }
+.gel .prog { position: absolute; left: 22px; right: 22px; bottom: 7px; height: 3px; border-radius: 2px; background: rgba(16,32,18,.18); overflow: hidden; }
+.gel .prog i { display: block; height: 100%; width: 38%; background: var(--ink); opacity: .6; }
+.gel { padding-bottom: 4px; }
+
+/* matte secondary, paired with the gel */
+.matte { display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px; border-radius: 999px;
+  border: 1px solid rgba(236,245,240,.22); background: rgba(16,29,34,.86); color: var(--text); font: 500 15px var(--font); cursor: pointer;
+  transform: scale(var(--lift, 1)); transition: transform 140ms ease-out; }
+.matte svg { width: 18px; height: 18px; }
+.matte:active { transform: scale(.98); transition-duration: 90ms; }
+
+/* TV focus: rim is instant, scale follows. Works for D-pad and keyboard. */
+.gel:focus-visible, .matte:focus-visible, .card:focus-visible, .nav button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+.gel:focus-visible { --lift: 1.045; }
+.matte:focus-visible { --lift: 1.04; }
+
+/* ---------- first shelf ---------- */
+.shelf { position: relative; z-index: 1; padding: 8px 32px 30px; display: grid; gap: 12px; }
+.shelf h3 { margin: 0; font-size: 20px; font-weight: 600; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto;
+  padding: 10px 10px 14px; margin: -10px -10px 0; scrollbar-width: none; }    /* room so scaled focus never clips */
+.row::-webkit-scrollbar { display: none; }
+.card { all: unset; cursor: pointer; display: grid; gap: 8px; border-radius: 14px; transition: transform 130ms ease-out; }
+.card:focus-visible { transform: scale(1.04); }
+.thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--card); }
+.thumb .track { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(236,245,240,.22); }
+.thumb .track i { display: block; height: 100%; background: var(--gel); border-radius: 0 2px 2px 0; }
+.glass .thumb .track i { background: linear-gradient(180deg, var(--glint), var(--gel) 60%, var(--seam)); }
+.card b { font-weight: 500; font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card span { color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ---------- tuning panel (matte utility) ---------- */
+.panel { background: var(--card); border-radius: 18px; padding: 18px; display: grid; gap: 18px; }
+.panel h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(236,245,240,.14); background: transparent;
+  color: var(--text-2); font: 500 13px var(--font); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--card-hi); color: var(--text); border-color: rgba(236,245,240,.34); }
+.seg button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--text); font-size: 14px; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--gel); }
+.ratios { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ratios div { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); }
+.ratios strong { color: var(--text); font-weight: 600; }
+.ok { color: var(--gel); } .bad { color: #FF8A7A; }
+.hint { font-size: 13px; color: var(--text-2); margin: 0; }
+kbd { font: 12px var(--mono); padding: 1px 6px; border-radius: 5px; background: var(--card-hi); color: var(--text); }
+
+/* ---------- hand-off ---------- */
+.handoff { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .handoff { grid-template-columns: minmax(0, 1fr); } }
+.spec { background: var(--card); border-radius: 18px; padding: 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.spec h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.spec dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
+.spec dt { color: var(--text-2); } .spec dd { margin: 0; font-variant-numeric: tabular-nums; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1px var(--rim); }
+.code { grid-column: 1 / -1; }
+.code header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.code pre { margin: 0; overflow-x: auto; background: var(--pond); border-radius: 12px; padding: 14px; font: 12.5px/1.55 var(--mono); color: #CFE3DA; }
+.copy { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(236,245,240,.2); background: var(--card-hi); color: var(--text); font: 500 13px var(--font); cursor: pointer; }
+
+@media (max-width: 520px) {
+  .nav { margin: 12px 12px 0; }
+  .nav button { padding: 0 12px; gap: 6px; }
+  .nav button:not([aria-current="page"]) .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hero { padding: 72px 20px 24px; } .shelf { padding: 8px 20px 24px; }
+}
+/* reduced effects: opaque fills, immediate state changes, all information kept */
+.reduced .gel, .reduced .matte, .reduced .card, .reduced .nav .pill { transition: none !important; }
+.reduced .gel:focus-visible, .reduced .matte:focus-visible, .reduced .card:focus-visible { --lift: 1; transform: none; }
+.reduced .gel:active, .reduced .gel.is-pressed { --sx: 1; --sy: 1; filter: brightness(.92); }
+@media (prefers-reduced-motion: reduce) {
+  .gel, .matte, .card, .nav .pill { transition: none !important; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Pond Glass: Resume and TV focus</h1>
+    <p>A working prototype of the brief's key decision. Press and hold Resume to feel the compress and settle. Press <kbd>Tab</kbd>, then the arrow keys, to walk the focus path the way a remote would.</p>
+  </header>
+
+  <div class="top">
+    <section class="stage glass" id="stage" aria-label="Home preview">
+      <div class="art" id="art" data-art="bright"></div>
+
+      <nav class="nav" id="nav" aria-label="Destinations">
+        <span class="pill" id="pill" aria-hidden="true"></span>
+        <button type="button" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="t">Home</span></button>
+        <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg><span class="t">Anime</span></button>
+        <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2zM12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg><span class="t">Manga</span></button>
+        <button type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="t">Search</span></button>
+      </nav>
+
+      <div class="hero">
+        <div class="eyebrow">Continue watching</div>
+        <h2 id="title">Lanternfall: The Long Tide</h2>
+        <div class="meta">S1 · E7 “Where the reeds bend” · 14:52 left</div>
+        <div class="actions">
+          <button type="button" class="gel" id="resume">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>
+            <span class="lbl">Resume E7</span>
+            <span class="prog" aria-hidden="true"><i></i></span>
+          </button>
+          <button type="button" class="matte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>My list</button>
+        </div>
+      </div>
+
+      <div class="shelf">
+        <h3>Up next</h3>
+        <div class="row" id="row"></div>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Prototype controls">
+      <div>
+        <h4>Material</h4>
+        <div class="seg" data-group="material">
+          <button type="button" aria-pressed="true" data-v="glass">Pond Glass</button>
+          <button type="button" aria-pressed="false" data-v="matte">Matte only</button>
+        </div>
+      </div>
+      <div>
+        <h4>Hero art</h4>
+        <div class="seg" data-group="art">
+          <button type="button" aria-pressed="true" data-v="bright">Bright</button>
+          <button type="button" aria-pressed="false" data-v="dark">Dark</button>
+          <button type="button" aria-pressed="false" data-v="green">Green</button>
+          <button type="button" aria-pressed="false" data-v="missing">Missing</button>
+        </div>
+      </div>
+      <div>
+        <h4>Accessibility</h4>
+        <label class="check"><input type="checkbox" id="reduced"> Reduced effects</label>
+        <label class="check"><input type="checkbox" id="gray"> Grayscale check</label>
+      </div>
+      <div>
+        <h4>Contrast (WCAG 2.2)</h4>
+        <div class="ratios" id="ratios"></div>
+      </div>
+      <p class="hint">Compare Pond Glass against Matte only on each poster. If Resume isn't clearer with the gel, reduce the effect.</p>
+    </aside>
+  </div>
+
+  <section class="handoff" aria-label="Hand-off">
+    <div class="spec">
+      <h3>Active Gel layers</h3>
+      <dl>
+        <dt>Body</dt><dd><span class="sw" style="background:#A7F76A"></span>#A7F76A, lightened top, richer bottom</dd>
+        <dt>Glint</dt><dd><span class="sw" style="background:#BFFFD8"></span>#BFFFD8 ellipse at 24% / 20%, feathered</dd>
+        <dt>Seam</dt><dd><span class="sw" style="background:#5FB43A"></span>3 dp inner band at the bottom</dd>
+        <dt>Shoulder</dt><dd><span class="sw" style="background:#2F6B4A"></span>2 dp drop, teal not black</dd>
+        <dt>Rim</dt><dd>1 dp top-left, white at 55%</dd>
+        <dt>Label</dt><dd><span class="sw" style="background:#102012"></span>#102012, 16 sp semibold</dd>
+      </dl>
+    </div>
+    <div class="spec">
+      <h3>Motion</h3>
+      <dl>
+        <dt>Press</dt><dd>100 ms, scale 0.985 × 0.972, glint slides 6% down-right</dd>
+        <dt>Release</dt><dd>200 ms, one damped overshoot</dd>
+        <dt>Nav pill</dt><dd>210 ms glide; dock stays fixed</dd>
+        <dt>TV focus</dt><dd>3 dp rim instantly, then scale 1.045 over 140 ms</dd>
+        <dt>Idle</dt><dd>No motion at all</dd>
+        <dt>Reduced</dt><dd>Flat gel, no scale, darker fill on press</dd>
+      </dl>
+    </div>
+    <div class="spec">
+      <h3>Rules this prototype follows</h3>
+      <dl>
+        <dt>Gloss</dt><dd>Only on Resume and the progress fill</dd>
+        <dt>Targets</dt><dd>Every control is at least 48 dp tall</dd>
+        <dt>Focus</dt><dd>Rim plus scale, still readable in grayscale</dd>
+        <dt>Shelf</dt><dd>10 dp inner padding so scaled cards never clip</dd>
+        <dt>Glass</dt><dd>88% tint over one blur on the nav only</dd>
+        <dt>Art</dt><dd>Left and bottom scrim behind all type</dd>
+      </dl>
+    </div>
+
+    <div class="spec code">
+      <header><h3>Jetpack Compose: ResumeGelButton</h3><button type="button" class="copy" id="copy">Copy code</button></header>
+      <pre id="kt">// Pond Glass · Active Gel. Gradients are built once per size (drawWithCache), so press
+// and focus only change a graphicsLayer transform: no recomposition, no allocations per frame.
+private val Gel = Color(0xFFA7F76A); private val GelTop = Color(0xFFBCFB8A); private val GelLow = Color(0xFF93E55A)
+private val Seam = Color(0xFF5FB43A); private val Shoulder = Color(0xFF2F6B4A)
+private val Glint = Color(0xFFBFFFD8); private val Ink = Color(0xFF102012); private val FocusRim = Color(0xFFECF5F0)
+
+@Composable
+fun ResumeGelButton(
+    text: String, progress: Float, onClick: () -> Unit,
+    modifier: Modifier = Modifier, reducedEffects: Boolean = false,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val squash by animateFloatAsState(
+        targetValue = if (pressed && !reducedEffects) 1f else 0f,
+        animationSpec = if (pressed) tween(100, easing = FastOutLinearInEasing)
+                        else spring(dampingRatio = 0.6f, stiffness = 1000f),   // ~200 ms, one overshoot
+        label = "squash")
+    val lift by animateFloatAsState(if (focused && !reducedEffects) 1.045f else 1f, tween(140), label = "lift")
+    val pill = RoundedCornerShape(percent = 50)
+
+    Box(
+        modifier
+            .heightIn(min = 52.dp)
+            .graphicsLayer { scaleX = lift * (1f - 0.015f * squash); scaleY = lift * (1f - 0.028f * squash) }
+            .border(if (focused) 3.dp else 0.dp, if (focused) FocusRim else Color.Transparent, pill)  // rim is instant
+            .padding(if (focused) 3.dp else 0.dp)
+            .clip(pill)
+            .drawWithCache {
+                val body = Brush.verticalGradient(0f to GelTop, 0.46f to Gel, 0.82f to GelLow, 1f to Seam)
+                val glint = Brush.radialGradient(
+                    0f to Glint.copy(alpha = .95f), 0.45f to Glint.copy(alpha = .35f), 1f to Color.Transparent,
+                    center = Offset(size.width * .24f, size.height * .2f), radius = size.height * .9f)
+                val glintPressed = Brush.radialGradient(
+                    0f to Glint.copy(alpha = .8f), 1f to Color.Transparent,
+                    center = Offset(size.width * .30f, size.height * .3f), radius = size.height * .8f)
+                val seamH = 3.dp.toPx(); val rim = 1.dp.toPx()
+                onDrawBehind {
+                    if (reducedEffects) { drawRect(if (pressed) GelLow else Gel); return@onDrawBehind }
+                    drawRect(body)
+                    drawRect(if (pressed) glintPressed else glint)
+                    drawRect(Shoulder.copy(alpha = .55f), Offset(0f, size.height - seamH), Size(size.width, seamH))
+                    drawLine(Color.White.copy(alpha = .55f), Offset(size.height / 2, rim), Offset(size.width * .6f, rim), rim)
+                }
+            }
+            .clickable(source, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = Ink)
+            Spacer(Modifier.width(10.dp))
+            Text(text, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LinearProgressIndicator(
+            progress = { progress }, color = Ink.copy(alpha = .6f), trackColor = Ink.copy(alpha = .18f),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 22.dp, vertical = 7.dp)
+                .fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
+    }
+}
+// Shadow under the button: Modifier.shadow(10.dp, pill, ambientColor = Shoulder, spotColor = Color.Black)
+// before graphicsLayer. On TV boxes, keep reducedEffects = false but skip blur elsewhere; this button has none.</pre>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const stage = document.getElementById('stage'), art = document.getElementById('art');
+  const shows = [
+    ['Lanternfall', 'E8 · 24 min', 0, 'linear-gradient(135deg,#FFB45A,#F2614C 55%,#7A2A4F)'],
+    ['Moss Kingdom Chronicles: The Very Long Subtitle Edition', 'Ch. 112 · page 9', .62, 'linear-gradient(135deg,#1F6B3A,#0E3B26)'],
+    ['Night Ferry', 'E3 · 41 min left', .3, 'linear-gradient(135deg,#1B2550,#05070F)'],
+    ['Paper Comets', 'E12 · 6 min left', .88, 'linear-gradient(135deg,#EDEBE4,#BFC6D4)'],
+    ['Unknown upload', 'E1 · no artwork', .1, ''],
+  ];
+  const row = document.getElementById('row');
+  row.innerHTML = shows.map(([t, m, p, bg]) => `
+    <button type="button" class="card"><div class="thumb" style="${bg ? 'background:' + bg : ''}">
+      ${p ? `<div class="track"><i style="width:${p * 100}%"></i></div>` : ''}</div>
+      <b>${t}</b><span>${m}</span></button>`).join('');
+
+  // Segmented controls
+  document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    if (seg.dataset.group === 'material') stage.classList.toggle('glass', b.dataset.v === 'glass');
+    if (seg.dataset.group === 'art') art.dataset.art = b.dataset.v;
+    ratios();
+  }));
+  document.getElementById('reduced').addEventListener('change', e => stage.classList.toggle('reduced', e.target.checked));
+  document.getElementById('gray').addEventListener('change', e => stage.style.filter = e.target.checked ? 'grayscale(1)' : '');
+
+  // Nav pill glide
+  const nav = document.getElementById('nav'), pill = document.getElementById('pill');
+  const place = b => { pill.style.left = b.offsetLeft + 'px'; pill.style.width = b.offsetWidth + 'px'; };
+  nav.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    nav.querySelectorAll('button').forEach(x => x.removeAttribute('aria-current'));
+    b.setAttribute('aria-current', 'page'); place(b);
+  });
+  const placeCurrent = () => place(nav.querySelector('[aria-current]'));
+  addEventListener('resize', placeCurrent);
+  document.fonts?.ready.then(placeCurrent); placeCurrent();
+
+  // Keyboard press on Resume behaves like touch
+  const resume = document.getElementById('resume');
+  resume.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) resume.classList.add('is-pressed'); });
+  resume.addEventListener('keyup', () => resume.classList.remove('is-pressed'));
+  resume.addEventListener('blur', () => resume.classList.remove('is-pressed'));
+
+  // D-pad: arrows move focus spatially inside the stage, instantly (no waiting on animations)
+  stage.addEventListener('keydown', e => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    const items = [...stage.querySelectorAll('button')], cur = document.activeElement;
+    if (!items.includes(cur)) return;
+    const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bestD = Infinity;
+    for (const it of items) {
+      if (it === cur) continue;
+      const q = it.getBoundingClientRect(), dx = q.left + q.width / 2 - cx, dy = q.top + q.height / 2 - cy;
+      const along = dx * dir[0] + dy * dir[1]; if (along <= 4) continue;
+      const across = Math.abs(dx * dir[1] + dy * dir[0]);
+      const d = along + across * 2.5;
+      if (d < bestD) { bestD = d; best = it; }
+    }
+    if (best) { e.preventDefault(); best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  });
+
+  // WCAG contrast, computed against the worst composite behind each element
+  const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+  const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const worstScrim = { bright: '#3A1F24', dark: '#070C14', green: '#0C2A1C', missing: '#0D1A1E' };
+  function ratios() {
+    const glass = stage.classList.contains('glass'), a = art.dataset.art;
+    const rows = [
+      ['Resume label on gel', cr('#102012', '#93E55A'), 4.5],
+      ['Resume label on glint', cr('#102012', '#BFFFD8'), 4.5],
+      ['Title on hero scrim', cr('#ECF5F0', worstScrim[a]), 3],
+      ['Meta on hero scrim', cr('#A8BBB5', worstScrim[a]), 4.5],
+      ['Nav label on glass', cr('#A8BBB5', glass ? '#1A2A2E' : '#0E1C1F'), 4.5],
+      ['Focus rim on pond', cr('#ECF5F0', '#071014'), 3],
+    ];
+    document.getElementById('ratios').innerHTML = rows.map(([n, r, min]) =>
+      `<div>${n}<strong class="${r >= min ? 'ok' : 'bad'}">${r.toFixed(1)}:1 ${r >= min ? '✓' : '✗'}</strong></div>`).join('');
+  }
+  ratios();
+
+  document.getElementById('copy').addEventListener('click', e => {
+    const text = document.getElementById('kt').textContent, btn = e.currentTarget;
+    const done = () => { btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy code', 1600); };
+    navigator.clipboard?.writeText(text).then(done, () => { getSelection().selectAllChildren(document.getElementById('kt')); btn.textContent = 'Selected, press Ctrl+C'; });
+  });
+})();
+</script>
