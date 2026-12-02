@@ -28,7 +28,9 @@ from .probe import MediaInfo, ProbeError, probe
 
 ASF_GUID = bytes.fromhex("3026B2758E66CF11A6D900AA0062CE6C")
 ASF_DATA = bytes.fromhex("3626B2758E66CF11A6D900AA0062CE6C")
-MXF_KEY = bytes.fromhex("060E2B34020501010D010201")
+MXF_KEY = bytes.fromhex("060E2B34020501010D0102010102")   # header partition pack: a real MXF starts here
+ASF_TRAILERS = [bytes.fromhex(g) for g in ("90080033B1E5CF1189F400A0C90349CB", "D329E2D6DA35D111903400A0C90349BE",
+                                            "F803B1FEAD12644C840F2A1D2F7AD48C", "D03FB73C4A0C0348953DEDF7B6228F0C")]
 IMAGE_BRANDS = {b"heic", b"heix", b"mif1", b"msf1", b"avif", b"avis", b"jpx ", b"crx "}
 VIDEO_EXT = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".asf", ".flv", ".mpg", ".mpeg",
              ".ts", ".m2ts", ".mts", ".vob", ".ogv", ".3gp", ".3g2", ".mxf", ".dv", ".swf", ".gif"}
@@ -41,7 +43,7 @@ SIGNATURES = [
 ]
 CACHE = os.path.join(tempfile.gettempdir(), "lumen-embedded")
 # self-synchronising formats: every pack/page boundary is a valid start
-STREAMLIKE = {"mpegps", "mpegts", "m2ts", "ogg"}
+STREAMLIKE = {"mpegps", "mpegts", "m2ts", "ogg", "mxf"}
 
 
 @dataclass
@@ -92,7 +94,7 @@ def sniff(b: bytes) -> str | None:
         return "m2ts"
     if b[:4] == b"\x00\x00\x01\xba":
         return "mpegps"
-    if b[:12] == MXF_KEY:
+    if b[:14] == MXF_KEY:
         return "mxf"
     if b[:4] == b".RMF":
         return "rm"
@@ -172,7 +174,13 @@ def measure(m, off: int, kind: str, end: int) -> int | None:
             p = off + hsize
             if bytes(m[p:p + 16]) != ASF_DATA:
                 return None
-            return min(end, p + struct.unpack_from("<Q", m, p + 16)[0]) - off
+            q = min(end, p + struct.unpack_from("<Q", m, p + 16)[0])
+            while q + 24 <= end and bytes(m[q:q + 16]) in ASF_TRAILERS:   # index objects after the data
+                sz = struct.unpack_from("<Q", m, q + 16)[0]
+                if sz < 24 or q + sz > end:
+                    break
+                q += sz
+            return q - off
         if kind == "ogg":
             p, video = off, False
             while p + 27 <= end and bytes(m[p:p + 4]) == b"OggS":
