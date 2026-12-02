@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = pondBackground() }
 
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20f).toInt(), dp(18f).toInt(), dp(12f).toInt(), dp(8f).toInt()) }
-        header.addView(SlimeLoader(this, morph = .045f, speed = 1.4f).apply { contentDescription = "Lumen"; isClickable = true; setOnClickListener { jiggle() } },
+        header.addView(SlimeLoader(this, morph = .045f, speed = 1.4f, idleSeconds = 4f).apply { contentDescription = "Lumen"; isClickable = true; setOnClickListener { jiggle() } },
             LinearLayout.LayoutParams(dp(42f).toInt(), dp(42f).toInt()))
         header.addView(GooText(this).apply { text = "lumen"; textSize = 28f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL); setTextColor(Theme.TEXT); setPadding(dp(10f).toInt(), 0, 0, 0) },
             LinearLayout.LayoutParams(0, -2, 1f))
@@ -90,7 +90,7 @@ class MainActivity : Activity() {
         body.addView(grid)
         empty = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(SlimeLoader(context, morph = .06f, speed = 1.1f).apply { contentDescription = "Goo"; isClickable = true
+            addView(SlimeLoader(context, morph = .06f, speed = 1.1f, idleSeconds = 6f).apply { contentDescription = "Goo"; isClickable = true
                 setOnClickListener { jiggle() } }, LinearLayout.LayoutParams(dp(132f).toInt(), dp(132f).toInt()))
             addView(TextView(context).apply { setTextColor(Theme.MUTED); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(32f).toInt(), dp(14f).toInt(), dp(32f).toInt(), 0)
                 text = "No videos found yet.\nOpen a file, a URL, a web page or a DVD above, or allow access to your videos." })

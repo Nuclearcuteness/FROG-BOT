@@ -183,6 +183,11 @@ class GooBody(private val view: View, private val n: Int = 40) {
     /** Idle morph amplitude as a fraction of the body's size (0 = still). */
     var ambient = 0f; set(v) { field = v; if (v > 0f) kick() }
     var ambientSpeed = 1f
+    /** Frames of idle morph left (-1 = forever while shown).  Keeps a resting screen at zero frames. */
+    var ambientFrames = -1
+    private var budget = -1
+    /** Give the idle morph another [frames] frames (on attach, or when touched). */
+    fun wake(frames: Int) { budget = frames; kick() }
     /** Seconds into the ambient morph, for deterministic snapshots; null = live clock. */
     var frozenTime: Float? = null
     private var t = 0f
@@ -222,7 +227,8 @@ class GooBody(private val view: View, private val n: Int = 40) {
     private fun ambientAt(i: Int, time: Float): Float {
         if (ambient <= 0f) return 0f
         val a = ang[i]; val tt = time * ambientSpeed
-        return size * ambient * (.55f * kotlin.math.sin(2 * a + 1.3f * tt) + .3f * kotlin.math.sin(3 * a - .9f * tt + 1f) + .15f * kotlin.math.sin(5 * a + 2.1f * tt))
+        val fade = if (budget < 0 || !animOn()) 1f else (budget / 60f).coerceAtMost(1f)          // eases to rest over the last second
+        return size * ambient * fade * (.55f * kotlin.math.sin(2 * a + 1.3f * tt) + .3f * kotlin.math.sin(3 * a - .9f * tt + 1f) + .15f * kotlin.math.sin(5 * a + 2.1f * tt))
     }
 
     private fun settleAmbient() { val tt = frozenTime ?: 0f; for (i in 0 until n) { d[i] = hold[i] + ambientAt(i, tt); v[i] = 0f } }
@@ -249,7 +255,8 @@ class GooBody(private val view: View, private val n: Int = 40) {
             val now = System.nanoTime()
             var dt = if (last == 0L) 1f / 60 else ((now - last) / 1e9f).coerceAtMost(1f / 20)
             last = now; t += dt
-            var moving = ambient > 0f && view.isShown
+            if (budget > 0) budget--
+            var moving = ambient > 0f && view.isShown && budget != 0
             while (dt > 0f) {
                 val h = minOf(dt, 0.004f); dt -= h
                 for (i in 0 until n) {
@@ -268,7 +275,7 @@ class GooBody(private val view: View, private val n: Int = 40) {
 
     fun kick() {
         if (!animOn()) { settleAmbient(); view.invalidate(); return }
-        if (!running && view.isAttachedToWindow) { running = true; last = 0L; view.postOnAnimation(tick) }
+        if (!running && view.isAttachedToWindow) { if (budget == 0 && ambient > 0f && ambientFrames > 0) budget = ambientFrames; running = true; last = 0L; view.postOnAnimation(tick) }
     }
 
     /** Smooth closed outline through the displaced nodes (quadratic splines through midpoints). */
@@ -698,18 +705,20 @@ class Pill(ctx: Context) : View(ctx), Tinted {
  * A free-floating blob of clear goo that slowly morphs in place (loading, buffering,
  * the logo, empty states).  Tap it and it ripples.  It animates only while shown.
  */
-class SlimeLoader(ctx: Context, morph: Float = .07f, speed: Float = 2.2f, tint: () -> Int = { Theme.GOO }) : View(ctx), Tinted {
+/** [idleSeconds]: how long the free morph runs after it appears or is touched (null = whenever shown, e.g. while loading). */
+class SlimeLoader(ctx: Context, morph: Float = .07f, speed: Float = 2.2f, tint: () -> Int = { Theme.GOO }, idleSeconds: Float? = null) : View(ctx), Tinted {
     override fun retint() { mat.relayout(); invalidate() }
-    private val goo = GooBody(this, 48).apply { ambient = morph; ambientSpeed = speed; tension = 900f }
+    private val frames = idleSeconds?.let { (it * 60).toInt() } ?: -1
+    private val goo = GooBody(this, 48).apply { ambient = morph; ambientSpeed = speed; tension = 900f; ambientFrames = frames; if (frames > 0) wake(frames) }
     private val mat = GooMaterial(tint, center = .1f, edge = .66f, causticAlpha = .6f, rimDp = 1.4f, edgeLight = .75f, bubbles = true)
     private val outline = Path()
     var frozenTime: Float? = null
         set(v) { field = v; goo.frozenTime = v; goo.kick() }
 
-    fun jiggle() = goo.pokeCenter(dp(240f))
+    fun jiggle() { if (frames > 0) goo.wake(frames); goo.pokeCenter(dp(240f)) }
 
     override fun onVisibilityChanged(v: View, visibility: Int) { super.onVisibilityChanged(v, visibility); if (isShown) goo.kick() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); goo.kick() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (frames > 0) goo.wake(frames) else goo.kick() }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         val s = min(w, h) * .74f; val cx = w / 2f; val cy = h / 2f

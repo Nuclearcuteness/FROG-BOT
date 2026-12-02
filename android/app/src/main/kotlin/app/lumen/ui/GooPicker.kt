@@ -129,7 +129,7 @@ fun showGooPicker(a: Activity, after: () -> Unit = {}) {
     }
     sheet.addView(TextView(a).apply { text = "Goo colour"; textSize = 20f; typeface = UI_BOLD; setTextColor(Theme.TEXT) })
     sheet.addView(TextView(a).apply { text = "Turn for colour. Toward the middle is clearer."; textSize = 13f; setTextColor(Theme.MUTED); setPadding(0, dp(4f).toInt(), 0, dp(6f).toInt()) })
-    val preview = SlimeLoader(a, morph = .06f, speed = 1.6f).apply { contentDescription = "Preview"; isClickable = true; setOnClickListener { jiggle() } }
+    val preview = SlimeLoader(a, morph = .06f, speed = 1.6f, idleSeconds = 8f).apply { contentDescription = "Preview"; isClickable = true; setOnClickListener { jiggle() } }
     sheet.addView(preview, LinearLayout.LayoutParams(dp(96f).toInt(), dp(96f).toInt()))
     val wheel = ColorWheel(a)
     sheet.addView(wheel, LinearLayout.LayoutParams(dp(250f).toInt(), dp(250f).toInt()))
