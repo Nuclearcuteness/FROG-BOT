@@ -10,9 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,7 +32,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import app.lumen.ui.GooDrawable
 import app.lumen.ui.IconButton
+import app.lumen.ui.Jelly
+import app.lumen.ui.SlimeLoader
+import app.lumen.ui.withAlpha
 import app.lumen.ui.Theme
 import app.lumen.ui.UI_BOLD
 import app.lumen.ui.UI_FONT
@@ -53,7 +55,7 @@ class MainActivity : Activity() {
     private var videos: List<Video> = emptyList()
     private lateinit var grid: GridView
     private lateinit var recentRow: LinearLayout
-    private lateinit var empty: TextView
+    private lateinit var empty: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,11 +63,12 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.BG) }
 
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20f).toInt(), dp(18f).toInt(), dp(12f).toInt(), dp(8f).toInt()) }
-        header.addView(Logo(this), LinearLayout.LayoutParams(dp(34f).toInt(), dp(34f).toInt()))
-        header.addView(TextView(this).apply { text = "lumen"; textSize = 26f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL); setTextColor(Theme.TEXT); setPadding(dp(10f).toInt(), 0, 0, 0) },
+        header.addView(SlimeLoader(this, bounce = false).apply { contentDescription = "Lumen"; isClickable = true; setOnClickListener { jiggle() } },
+            LinearLayout.LayoutParams(dp(42f).toInt(), dp(42f).toInt()))
+        header.addView(GooText(this).apply { text = "lumen"; textSize = 28f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL); setTextColor(Theme.TEXT); setPadding(dp(10f).toInt(), 0, 0, 0) },
             LinearLayout.LayoutParams(0, -2, 1f))
         for ((icon, desc, act) in listOf(Triple("open", "Open file", ::pickFile), Triple("link", "Open URL or page", ::askUrl), Triple("disc", "Open DVD folder", ::pickDvd))) {
-            header.addView(IconButton(this, icon).apply { contentDescription = desc; setOnClickListener { act() } }, LinearLayout.LayoutParams(dp(46f).toInt(), dp(46f).toInt()))
+            header.addView(IconButton(this, icon, resting = .32f).apply { contentDescription = desc; setOnClickListener { act() } }, LinearLayout.LayoutParams(dp(46f).toInt(), dp(46f).toInt()))
         }
         root.addView(header)
 
@@ -77,13 +80,18 @@ class MainActivity : Activity() {
         grid = GridView(this).apply {
             numColumns = GridView.AUTO_FIT; columnWidth = dp(172f).toInt(); stretchMode = GridView.STRETCH_COLUMN_WIDTH
             horizontalSpacing = dp(10f).toInt(); verticalSpacing = dp(12f).toInt(); setPadding(dp(14f).toInt(), 0, dp(14f).toInt(), dp(24f).toInt())
-            clipToPadding = false; selector = GradientDrawable().apply { setColor(0x307C5CFF); cornerRadius = dp(12f) }
+            clipToPadding = false; selector = GooDrawable(dp(14f), 0x2EA7F76A, Theme.ACCENT, dp(2f))
             adapter = Adapter()
             setOnItemClickListener { _, _, i, _ -> play(videos[i].uri) }
         }
         body.addView(grid)
-        empty = TextView(this).apply { setTextColor(Theme.MUTED); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(32f).toInt(), 0, dp(32f).toInt(), 0)
-            text = "No videos found yet.\nOpen a file, a URL, a web page or a DVD above — or allow access to your videos." }
+        empty = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            addView(SlimeLoader(context, asleep = true, bounce = false).apply { contentDescription = "Sleeping slime"; isClickable = true
+                setOnClickListener { asleep = !asleep; jiggle(); invalidate() } }, LinearLayout.LayoutParams(dp(110f).toInt(), dp(100f).toInt()))
+            addView(TextView(context).apply { setTextColor(Theme.MUTED); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(32f).toInt(), dp(14f).toInt(), dp(32f).toInt(), 0)
+                text = "No videos found yet.\nOpen a file, a URL, a web page or a DVD above, or allow access to your videos." })
+        }
         body.addView(empty, FrameLayout.LayoutParams(-1, -1))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -157,7 +165,7 @@ class MainActivity : Activity() {
 
     private inner class Tile : LinearLayout(this@MainActivity) {
         val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
-            background = GradientDrawable().apply { setColor(0xFF15151C.toInt()); cornerRadius = dp(10f) } }
+            background = GooDrawable(dp(14f), 0xFF122226.toInt(), 0x30BFFFD8, dp(1f)) }
         private val title = TextView(context).apply { setTextColor(Theme.TEXT); textSize = 13f; maxLines = 2; typeface = UI_FONT; setPadding(0, dp(6f).toInt(), 0, 0) }
         private val meta = TextView(context).apply { setTextColor(Theme.MUTED); textSize = 11f }
         private val bar = Progress(context)
@@ -165,35 +173,35 @@ class MainActivity : Activity() {
             orientation = VERTICAL
             val f = FrameLayout(context)
             f.addView(img, FrameLayout.LayoutParams(-1, dp(98f).toInt()))
-            f.addView(bar, FrameLayout.LayoutParams(-1, dp(3f).toInt(), Gravity.BOTTOM))
+            f.addView(bar, FrameLayout.LayoutParams(-1, dp(5f).toInt(), Gravity.BOTTOM))
             addView(f); addView(title); addView(meta)
+        }
+        private val jelly = Jelly(this, stiffness = 380f, damping = 11f) { j -> scaleX = j.sx; scaleY = j.sy }
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h.toFloat() }
+        override fun setPressed(pressed: Boolean) {
+            if (pressed != isPressed) { if (pressed) jelly.hold(.06f) else { jelly.release(); jelly.poke(1.5f) } }
+            super.setPressed(pressed)
         }
         fun bind(t: String, m: String, progress: Float) { title.text = t; meta.text = m; bar.value = progress; bar.invalidate() }
     }
 
+    /** Watched progress as a strip of goo with a mint shine along its top. */
     private class Progress(ctx: android.content.Context) : View(ctx) {
         var value = 0f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Theme.TEXT, .2f) }
+        private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Theme.GLINT, .75f) }
+        private val r = android.graphics.RectF()
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            p.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Theme.GEL_TOP, Theme.ACCENT, Theme.SEAM), null, Shader.TileMode.CLAMP)
         }
         override fun onDraw(c: Canvas) {
-            if (value > 0.01f) c.drawRect(0f, 0f, width * value.coerceIn(0f, 1f), height.toFloat(), p)
+            if (value <= 0.01f) return
+            val h = height.toFloat(); val x = width * value.coerceIn(0f, 1f)
+            c.drawRect(0f, 0f, width.toFloat(), h, track)
+            r.set(0f, 0f, x, h); c.drawRoundRect(r, h / 2, h / 2, p)
+            if (x > h * 2) c.drawRect(h / 2, h * .2f, x - h, h * .38f, shine)
         }
-    }
-
-    private class Logo(ctx: android.content.Context) : View(ctx) {
-        private val disc = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.TEXT }
-        private val oval = RectF()
-        private val path = android.graphics.Path()
-        override fun onSizeChanged(iw: Int, ih: Int, ow: Int, oh: Int) {
-            val w = iw.toFloat(); val h = ih.toFloat()
-            disc.shader = LinearGradient(0f, 0f, w, h, Theme.ACCENT, Theme.ACCENT2, Shader.TileMode.CLAMP)
-            oval.set(0f, 0f, w, h)
-            path.reset(); path.moveTo(w * .38f, h * .28f); path.lineTo(w * .76f, h * .5f); path.lineTo(w * .38f, h * .72f); path.close()
-        }
-        override fun onDraw(c: Canvas) { c.drawOval(oval, disc); c.drawPath(path, mark) }
     }
 
     private fun buildRecents() {
@@ -201,15 +209,32 @@ class MainActivity : Activity() {
         val app = LumenApp.of(this)
         val list = app.recents().take(12)
         for ((uri, title) in list) {
-            val chip = TextView(this).apply {
+            val chip = GooChip(this).apply {
                 text = title; maxLines = 1; maxWidth = dp(220f).toInt(); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 setTextColor(Theme.TEXT); textSize = 13f; setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
-                background = GradientDrawable().apply { setColor(0x14FFFFFF); cornerRadius = dp(20f); setStroke(1, 0x24FFFFFF) }
+                background = GooDrawable(dp(20f), 0x1EA7F76A, 0x59A7F76A, dp(1.5f))
                 isClickable = true; isFocusable = true; setOnClickListener { play(uri.toUri()) }
             }
             recentRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8f).toInt() })
         }
         if (list.isEmpty()) recentRow.addView(TextView(this).apply { text = "Nothing yet"; setTextColor(Theme.MUTED); textSize = 13f; setPadding(dp(6f).toInt(), 0, 0, 0) })
+    }
+
+    /** Wordmark filled with goo: lighter cap, rich body, darker seam. */
+    private class GooText(ctx: android.content.Context) : TextView(ctx) {
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            paint.shader = LinearGradient(0f, baseline - textSize * .8f, 0f, baseline.toFloat(), intArrayOf(Theme.GEL_TOP, Theme.ACCENT, Theme.SEAM),
+                floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+        }
+    }
+
+    /** Recent-item chip: a blob of goo that squishes when pressed. */
+    private class GooChip(ctx: android.content.Context) : TextView(ctx) {
+        private val jelly = Jelly(this, stiffness = 420f, damping = 10f) { j -> scaleX = j.sx; scaleY = j.sy }
+        override fun setPressed(pressed: Boolean) {
+            if (pressed != isPressed) { if (pressed) jelly.hold(.1f) else jelly.release() }
+            super.setPressed(pressed)
+        }
     }
 
     // ------------------------------------------------------------------ open --

@@ -103,7 +103,7 @@ class FakePlayer : Player {
 }
 
 private val SAMPLES = File(System.getProperty("lumen.samples") ?: "../../tests/samples")
-private fun sample(p: String) = File(SAMPLES, p).also { assumeTrue("fixture $p missing", it.exists()) }
+internal fun sample(p: String) = File(SAMPLES, p).also { assumeTrue("fixture $p missing", it.exists()) }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

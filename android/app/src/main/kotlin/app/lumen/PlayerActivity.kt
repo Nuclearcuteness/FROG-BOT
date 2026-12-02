@@ -70,6 +70,8 @@ import app.lumen.core.Track
 import app.lumen.core.copyTo
 import app.lumen.ui.DvdHighlights
 import app.lumen.ui.FrameGraph
+import app.lumen.ui.GooDrawable
+import app.lumen.ui.SlimeLoader
 import app.lumen.ui.IconButton
 import app.lumen.ui.MONO
 import app.lumen.ui.Pill
@@ -126,6 +128,12 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private var duration = 0.0
     private var isPaused = true
     private var loading = false
+        set(v) { field = v; updateBusy() }
+    private var stalled = false
+        set(v) { field = v; updateBusy() }
+    private lateinit var loader: SlimeLoader
+    /** The hopping slime shows while a source loads or the cache runs dry. */
+    private fun updateBusy() { if (::loader.isInitialized) loader.visibility = if (loading || stalled) View.VISIBLE else View.GONE }
     private var selection: Selection? = null
     private var tracks: List<Track> = emptyList()
     private var alternatives: List<Any> = emptyList()   // Embedded or Source
@@ -184,7 +192,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             setOnClickListener { v -> onClick(v); bumpControls() }
         }
 
-    private fun glass(radius: Float) = GradientDrawable().apply { setColor(Theme.GLASS); cornerRadius = radius; setStroke(1, Theme.EDGE) }
+    private fun glass(radius: Float) = GooDrawable(radius, rimWidth = dp(1.5f))
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
@@ -251,11 +259,15 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         preview.addView(previewTxt)
         root.addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
 
+        loader = SlimeLoader(this).apply { visibility = View.GONE; contentDescription = "Loading" }
+        root.addView(loader, FrameLayout.LayoutParams(dp(84f).toInt(), dp(96f).toInt(), Gravity.CENTER))
+        updateBusy()
+
         pill = Pill(this)
         root.addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(76f).toInt() })
 
         // Media DNA inspector (slides over the right side)
-        inspector = ScrollView(this).apply { setBackgroundColor(0xEE0E0E14.toInt()); visibility = View.GONE; isFillViewport = true }
+        inspector = ScrollView(this).apply { background = GooDrawable(0f, 0xF20A1619.toInt(), rimWidth = dp(1.5f)); visibility = View.GONE; isFillViewport = true }
         inspectorBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16f).toInt(), dp(16f).toInt(), dp(16f).toInt(), dp(24f).toInt()) }
         inspector.addView(inspectorBody)
         graph = FrameGraph(this)
@@ -411,7 +423,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             "duration" -> (value as? Double)?.let { if (!dvd.active) { duration = it; seekBar.set(duration = it); updateTime() } }
             "pause" -> (value as? Boolean)?.let { isPaused = it; playBtn.icon = if (it) "play" else "pause"; updatePip(); if (it) bumpControls() }
             "demuxer-cache-time" -> (value as? Double)?.let { seekBar.set(buffered = it) }
-            "paused-for-cache" -> if (value == true) toast("Buffering…", 900)
+            "paused-for-cache" -> stalled = value == true
             "track-list", "video-params/gamma", "video-params/pixelformat" -> if (!loading) refreshTracks()
             "chapter-list" -> chapters()
             "container-fps" -> (value as? Double)?.let { matchFrameRate(it) }
@@ -935,7 +947,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private fun section(t: String) = text(11f, Theme.MUTED, bold = true).apply { text = t.uppercase(Locale.ROOT); letterSpacing = 0.08f; setPadding(0, dp(14f).toInt(), 0, dp(6f).toInt()) }
     private fun card(title: String, body: String, active: Boolean = false, onClick: (() -> Unit)? = null) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { setColor(if (active) 0x187C5CFF else 0x10FFFFFF); cornerRadius = dp(12f); setStroke(if (active) 3 else 1, if (active) Theme.ACCENT else 0x20FFFFFF) }
+        background = if (active) GooDrawable(dp(14f), 0x2EA7F76A, Theme.ACCENT, dp(2f)) else GooDrawable(dp(14f), 0x16BFFFD8, 0x26BFFFD8, dp(1f))
         setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
         addView(text(13f, bold = true).apply { text = title })
         if (body.isNotEmpty()) addView(text(11.5f, Theme.MUTED).apply { text = body; setPadding(0, dp(4f).toInt(), 0, 0); setLineSpacing(0f, 1.15f) })
