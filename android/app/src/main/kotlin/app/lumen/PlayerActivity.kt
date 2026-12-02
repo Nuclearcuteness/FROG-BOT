@@ -43,7 +43,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.edit
@@ -81,6 +80,10 @@ import app.lumen.ui.UI_BOLD
 import app.lumen.ui.UI_FONT
 import app.lumen.ui.dp
 import app.lumen.ui.fmtTime
+import app.lumen.ui.GooMenu
+import app.lumen.ui.RoundImage
+import app.lumen.ui.GooPanel
+import app.lumen.ui.gooPrompt
 import app.lumen.ui.showGooPicker
 import app.lumen.ui.withAlpha
 import java.io.File
@@ -195,7 +198,6 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             setOnClickListener { v -> onClick(v); bumpControls() }
         }
 
-    private fun glass(radius: Float) = GooDrawable(radius, rimWidth = dp(1.5f))
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildUi() {
@@ -229,9 +231,9 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         // bottom glass bar: seekbar + transport
-        bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = glass(dp(18f))
-            setPadding(dp(12f).toInt(), dp(4f).toInt(), dp(12f).toInt(), dp(8f).toInt())
+        bottom = GooPanel(this, dp(26f), GooPanel.Kind.Sheet).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f).toInt(), dp(6f).toInt(), dp(14f).toInt(), dp(10f).toInt())
         }
         seekBar = SeekBar(this).apply { onScrub = ::onScrub }
         bottom.addView(seekBar, LinearLayout.LayoutParams(-1, dp(34f).toInt()))
@@ -242,7 +244,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         row.addView(button("fwd", 40f) { seekBy(10.0) })
         timeView = text(13f).apply { typeface = MONO; setPadding(dp(8f).toInt(), 0, 0, 0) }
         row.addView(timeView, LinearLayout.LayoutParams(0, -2, 1f))
-        tierView = text(11f, Theme.ACCENT2, bold = true).apply { setPadding(dp(6f).toInt(), 0, dp(6f).toInt(), 0); setOnClickListener { qualityMenu(it) } }
+        tierView = text(11f, Theme.GOO_HI, bold = true).apply { setPadding(dp(12f).toInt(), dp(7f).toInt(), dp(12f).toInt(), dp(7f).toInt()); background = GooDrawable(dp(14f), { withAlpha(Theme.GOO, .16f) }, { withAlpha(Theme.GOO, .45f) }, dp(1.2f)); isClickable = true; visibility = View.GONE; setOnClickListener { qualityMenu(it) } }
         row.addView(tierView)
         lockBtn = button("unlock", 40f) { setLocked(!locked) }
         row.addView(lockBtn)
@@ -255,8 +257,8 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         })
 
         // scrub preview
-        preview = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = glass(dp(10f)); setPadding(dp(4f).toInt(), dp(4f).toInt(), dp(4f).toInt(), dp(6f).toInt()); visibility = View.GONE }
-        previewImg = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        preview = GooPanel(this, dp(16f), GooPanel.Kind.Sheet).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt(), dp(8f).toInt()); visibility = View.GONE }
+        previewImg = RoundImage(this, dp(10f)).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         previewTxt = text(13f).apply { gravity = Gravity.CENTER; typeface = MONO }
         preview.addView(previewImg, LinearLayout.LayoutParams(dp(192f).toInt(), dp(108f).toInt()))
         preview.addView(previewTxt)
@@ -558,7 +560,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
             val drops = (mpv.int("frame-drop-count") ?: 0).toLong() + (mpv.int("decoder-frame-drop-count") ?: 0)
             val newTier = governor.step(drops, null, 1000.0 / refreshHz, !isPaused && !loading, now())
             if (newTier != null) applyTier(newTier, governor.reason)
-            tierView.text = (if (governor.auto) "AUTO · " else "") + governor.name.uppercase(Locale.ROOT)
+            tierView.text = (if (governor.auto) "AUTO · " else "") + governor.name.uppercase(Locale.ROOT); tierView.visibility = View.VISIBLE
             if (inspector.isVisible) updateLive()
             ui.postDelayed(this, 1000)
         }
@@ -808,77 +810,72 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
 
     // ============================================================== menus ==
     private fun tracksMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
+        val m = GooMenu(anchor)
         val ts = mpv.tracks()
         for ((kind, label, prop) in listOf(Triple("video", "Video", "vid"), Triple("audio", "Audio", "aid"), Triple("sub", "Subtitles", "sid"))) {
             val list = ts.filter { it.type == kind && !it.albumArt }
             if (list.isEmpty()) continue
-            val sub = m.menu.addSubMenu(label)
-            if (kind == "sub") sub.add("Off").setOnMenuItemClickListener { mpv.set("sid", "no"); true }
-            for (t in list) sub.add((if (t.selected) "● " else "") + t.label).setOnMenuItemClickListener { mpv.set(prop, t.id.toString()); toast("$label: ${t.label}"); true }
+            m.header(label)
+            if (kind == "sub") m.item("Off", checked = list.none { it.selected }) { mpv.set("sid", "no"); toast("Subtitles off") }
+            for (t in list) m.item(t.label, checked = t.selected) { mpv.set(prop, t.id.toString()); toast("$label: ${t.label}") }
         }
         dvd.session?.let { s ->
             val t = s.title
             if (t.title > 0 && t.chapterStarts.isNotEmpty()) {
-                val sub = m.menu.addSubMenu("Chapters")
-                t.chapterStarts.forEachIndexed { i, start ->
-                    sub.add((if (i + 1 == t.chapter) "● " else "") + "Chapter ${i + 1}  ·  ${fmtTime(start)}")
-                        .setOnMenuItemClickListener { s.playTitle(t.title, i + 1); true }
-                }
+                m.header("Chapters")
+                t.chapterStarts.forEachIndexed { i, start -> m.item("Chapter ${i + 1}", checked = i + 1 == t.chapter, detail = fmtTime(start)) { s.playTitle(t.title, i + 1) } }
             }
-            val titles = m.menu.addSubMenu("DVD titles")
-            for ((n, dur, ch) in s.titles()) titles.add((if (n == t.title) "● " else "") + "Title $n  ·  ${fmtTime(dur, true)}  ·  $ch ch")
-                .setOnMenuItemClickListener { s.playTitle(n); true }
-            m.menu.add("DVD menu").setOnMenuItemClickListener { s.menuCall(); true }
+            m.header("DVD titles")
+            for ((n, dur, ch) in s.titles()) m.item("Title $n  ·  $ch ch", checked = n == t.title, detail = fmtTime(dur, true)) { s.playTitle(n) }
+            m.item("DVD menu") { s.menuCall() }
         }
         if (alternatives.size > 1) {
-            val sub = m.menu.addSubMenu(if (alternatives.first() is Embedded) "Embedded videos" else "Videos on this page")
+            m.header(if (alternatives.first() is Embedded) "Embedded videos" else "Videos on this page")
             alternatives.forEachIndexed { i, a ->
                 val label = when (a) { is Embedded -> a.label; is Source -> "${a.via} · ${a.url.substringAfterLast('/').take(40)}"; else -> "?" }
-                sub.add((if (i == altIndex) "● " else "") + label).setOnMenuItemClickListener { if (a is Embedded) playEmbedded(i) else playSource(i); true }
+                m.item(label, checked = i == altIndex) { if (a is Embedded) playEmbedded(i) else playSource(i) }
             }
         }
         m.show()
     }
 
     private fun speedMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
+        val m = GooMenu(anchor).header("Speed")
+        val now = mpv.double("speed") ?: 1.0
         for (s in listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0))
-            m.menu.add("${"%.2g".format(s)}×").setOnMenuItemClickListener { mpv.set("speed", s.toString()); true }
+            m.item("${"%.2g".format(s)}×", checked = abs(s - now) < 1e-3) { mpv.set("speed", s.toString()) }
         m.show()
     }
 
     private fun qualityMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
-        m.menu.add((if (governor.auto) "● " else "") + "Auto (never drops frames)").setOnMenuItemClickListener { governor.manual(null); true }
+        val m = GooMenu(anchor).header("Quality")
+        m.item("Auto", checked = governor.auto, detail = "never drops frames") { governor.manual(null); toast("Quality: Auto") }
         governor.tiers.forEachIndexed { i, (n, _) ->
-            m.menu.add((if (!governor.auto && governor.tier == i) "● " else "") + n).setOnMenuItemClickListener { governor.manual(i); applyTier(i, "manual"); toast("Quality: $n"); true }
+            m.item(n, checked = !governor.auto && governor.tier == i) { governor.manual(i); applyTier(i, "manual"); toast("Quality: $n") }
         }
         m.show()
     }
 
     private fun moreMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
-        m.menu.add("Find embedded videos").setOnMenuItemClickListener { findEmbedded(); true }
-        m.menu.add("Save original (raw, ad-free)").setOnMenuItemClickListener { saveOriginal(); true }
-        m.menu.add("Open URL / page…").setOnMenuItemClickListener { askUrl(); true }
-        m.menu.add((if (app.adblock.enabled) "● " else "○ ") + "Ad blocking").setOnMenuItemClickListener {
+        val m = GooMenu(anchor)
+        m.header("Source")
+        m.item("Find embedded videos") { findEmbedded() }
+        m.item("Save original", detail = "raw, ad-free") { saveOriginal() }
+        m.item("Open URL or page…") { askUrl() }
+        m.header("Playback")
+        m.item("Ad blocking", checked = app.adblock.enabled) {
             app.adblock.enabled = !app.adblock.enabled; app.prefs.edit { putBoolean("adblock", app.adblock.enabled) }
             seekBar.skipRanges = if (app.adblock.enabled) skips.map { it.start to it.end } else emptyList()
-            toast("Ad blocking ${if (app.adblock.enabled) "on" else "off"}"); true }
-        m.menu.add((if (app.prefs.getBoolean("hdr_passthrough", true)) "● " else "○ ") + "Native HDR output").setOnMenuItemClickListener {
-            app.prefs.edit { putBoolean("hdr_passthrough", !app.prefs.getBoolean("hdr_passthrough", true)) }; true }
-        m.menu.add("Goo colour…").setOnMenuItemClickListener { showGooPicker(this); true }
-        m.menu.add("Screenshot (full resolution)").setOnMenuItemClickListener { screenshot(); true }
+            toast("Ad blocking ${if (app.adblock.enabled) "on" else "off"}") }
+        m.item("Native HDR output", checked = app.prefs.getBoolean("hdr_passthrough", true)) {
+            app.prefs.edit { putBoolean("hdr_passthrough", !app.prefs.getBoolean("hdr_passthrough", true)) } }
+        m.item("Screenshot", detail = "full resolution") { screenshot() }
+        m.header("Look")
+        m.item("Goo colour…") { showGooPicker(this) }
         m.show()
     }
 
-    private fun askUrl() {
-        val e = EditText(this).apply { hint = "https://…"; setSingleLine() }
-        android.app.AlertDialog.Builder(this).setTitle("Open URL or web page").setView(e)
-            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { open(it.toUri()) } }
-            .setNegativeButton("Cancel", null).show()
-    }
+    private fun askUrl() = gooPrompt(this, "Open URL or web page", "https://…", "Play") { open(it.toUri()) }
 
     private fun findEmbedded() {
         val path = localPath ?: run { toast("Open a local file first"); return }
@@ -949,10 +946,9 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     }
 
     private fun section(t: String) = text(11f, Theme.MUTED, bold = true).apply { text = t.uppercase(Locale.ROOT); letterSpacing = 0.08f; setPadding(0, dp(14f).toInt(), 0, dp(6f).toInt()) }
-    private fun card(title: String, body: String, active: Boolean = false, onClick: (() -> Unit)? = null) = LinearLayout(this).apply {
+    private fun card(title: String, body: String, active: Boolean = false, onClick: (() -> Unit)? = null) = GooPanel(this, dp(16f), if (active) GooPanel.Kind.Clear else GooPanel.Kind.Sheet).apply {
         orientation = LinearLayout.VERTICAL
-        background = if (active) GooDrawable(dp(14f), { withAlpha(Theme.GOO, .18f) }, { Theme.GOO }, dp(2f)) else GooDrawable(dp(14f), { withAlpha(Theme.GLINT, .09f) }, { withAlpha(Theme.GLINT, .15f) }, dp(1f))
-        setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
+        setPadding(dp(15f).toInt(), dp(12f).toInt(), dp(15f).toInt(), dp(12f).toInt())
         addView(text(13f, bold = true).apply { text = title })
         if (body.isNotEmpty()) addView(text(11.5f, Theme.MUTED).apply { text = body; setPadding(0, dp(4f).toInt(), 0, 0); setLineSpacing(0f, 1.15f) })
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8f).toInt() }

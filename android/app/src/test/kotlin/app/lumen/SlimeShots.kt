@@ -156,9 +156,92 @@ class SlimeShots {
         idle()
         val b = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888); decor.draw(Canvas(b))
         File(out, "goo-picker.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        decor.findViewsOfType(android.widget.TextView::class.java).first { it.text == "Use colour" }.performClick()
+        decor.findViewsOfType(app.lumen.ui.GooButton::class.java).first { it.contentDescription == "Use colour" }.performClick()
         idle()
         assertEquals(330f, LumenApp.of(a).prefs.getFloat("goo_hue", 0f), 1.5f)            // remembered for next launch
         save(a, "library-bubblegum")
+    }
+
+    /** Every window on screen (activity, popups, dialogs), composited like the device would show them. */
+    private fun composite(a: Activity, name: String) {
+        idle()
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)
+        val f = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val roots = (f.get(g) as List<View>).filter { it.isAttachedToWindow }
+        val base = a.window.decorView
+        val b = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        base.draw(c)
+        for (v in roots) {
+            if (v === base) continue
+            val lp = v.layoutParams as android.view.WindowManager.LayoutParams
+            val dialog = lp.type == android.view.WindowManager.LayoutParams.TYPE_APPLICATION
+            if (dialog && lp.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) c.drawColor(app.lumen.ui.withAlpha(android.graphics.Color.BLACK, lp.dimAmount))
+            val x = if (dialog) (b.width - v.width) / 2f else lp.x.toFloat()
+            val y = if (dialog) (b.height - v.height) / 2f else lp.y.toFloat()
+            c.save(); c.translate(x, y); v.draw(c); c.restore()
+        }
+        File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun roots(): List<View> {
+        val g = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)
+        val f = g.javaClass.getDeclaredField("mViews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") return (f.get(g) as List<View>).filter { it.isAttachedToWindow }
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w915dp-h412dp-land-xxhdpi")
+    fun menusAndPrompt() {
+        val fake = FakePlayer(); Player.factory = { fake }
+        val f = sample("h264_aac.mp4")
+        val a = Robolectric.buildActivity(PlayerActivity::class.java, Intent(Intent.ACTION_VIEW, Uri.fromFile(f))).also { controllers += it }.setup().get()
+        val end = System.nanoTime() + 10_000_000_000
+        while (fake.loads.isEmpty() && System.nanoTime() < end) { idle(); Thread.sleep(10) }
+        a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).background =
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF6BC5FF.toInt(), 0xFF2B6CB0.toInt(), 0xFF1B2A4A.toInt(), 0xFF0B1022.toInt()))
+        fake.props["track-list"] = """[{"id":1,"type":"video","codec":"hevc","demux-w":3840,"demux-h":2160,"selected":true},{"id":1,"type":"audio","codec":"eac3","lang":"eng","title":"Surround","demux-channel-count":6,"selected":true},{"id":2,"type":"audio","codec":"aac","lang":"jpn","title":"Japanese","demux-channel-count":2},{"id":1,"type":"sub","codec":"ass","lang":"eng","title":"Full"},{"id":2,"type":"sub","codec":"subrip","lang":"eng","title":"Signs & songs"}]"""
+        fake.emit("duration", 5400.0); fake.event(Mpv.EV_FILE_LOADED); fake.emit("time-pos", 1300.0)
+        fake.paused = true
+        val decor = a.window.decorView
+        val tb = decor.findViewsOfType(IconButton::class.java).first { it.contentDescription == "tracks" }
+        idle()
+        assertTrue("controls are up", tb.isShown && tb.width > 0)
+        tb.performClick()
+        composite(a, "player-tracks-menu")
+        val rows = roots().filter { it !== decor }.flatMap { it.findViewsOfType(View::class.java) }
+        assertTrue("goo menu lists tracks", rows.any { it.contentDescription?.toString()?.contains("Japanese") == true })
+        rows.first { it.contentDescription?.toString()?.contains("Japanese") == true }.performClick()
+        idle()
+        assertTrue("picking a row switches the track", "aid" to "2" in fake.sets)
+        decor.findViewsOfType(IconButton::class.java).first { it.contentDescription == "menu" }.performClick()
+        idle()
+        roots().filter { it !== decor }.flatMap { it.findViewsOfType(View::class.java) }.first { it.contentDescription == "Open URL or page…" }.performClick()
+        composite(a, "player-url-prompt")
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+    fun libraryWithVideos() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as LumenApp
+        app.remember("file:///sdcard/Movies/Lanternfall.S01E07.mkv", "Lanternfall S01E07.mkv")
+        app.remember("https://example.com/watch/night-ferry", "Night Ferry (web)")
+        val a = Robolectric.buildActivity(MainActivity::class.java).also { controllers += it }.setup().get()
+        val cls = MainActivity::class.java
+        @Suppress("UNCHECKED_CAST") val thumbs = cls.getDeclaredField("thumbs").apply { isAccessible = true }.get(a) as android.util.LruCache<Uri, Bitmap>
+        val palette = listOf(intArrayOf(0xFFFFC56B.toInt(), 0xFFF2614C.toInt()), intArrayOf(0xFF1F6B3A.toInt(), 0xFF0E3B26.toInt()), intArrayOf(0xFF6BC5FF.toInt(), 0xFF1B2A4A.toInt()),
+            intArrayOf(0xFFEDEBE4.toInt(), 0xFF9AA6BD.toInt()), intArrayOf(0xFFD9A8FF.toInt(), 0xFF4A2A6B.toInt()), intArrayOf(0xFFFF9466.toInt(), 0xFF5A1F2B.toInt()))
+        val names = listOf("Lanternfall S01E07.mkv", "Moss Kingdom – The Very Long Subtitle Edition.mp4", "Night Ferry.webm", "Paper Comets (DVD).iso", "Grape Season 2160p HDR.mkv", "Peach Harbour.mov")
+        val vids = names.mapIndexed { i, n ->
+            val uri = Uri.parse("content://media/external/video/media/${100 + i}")
+            val bm = Bitmap.createBitmap(384, 216, Bitmap.Config.ARGB_8888)
+            Canvas(bm).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 384f, 216f, palette[i][0], palette[i][1], android.graphics.Shader.TileMode.CLAMP) })
+            thumbs.put(uri, bm)
+            MainActivity.Video(uri, n, (1400L + i * 900) * 1000, if (i == 4) 3840 else 1920, if (i == 4) 2160 else 1080, 1L)
+        }
+        for ((i, v) in vids.withIndex()) if (i % 2 == 0) app.saveResume(v.uri.toString(), 600.0 + i * 300, 3000.0)
+        cls.getDeclaredField("videos").apply { isAccessible = true }.set(a, vids)
+        val grid = cls.getDeclaredField("grid").apply { isAccessible = true }.get(a) as android.widget.GridView
+        (grid.adapter as android.widget.BaseAdapter).notifyDataSetChanged()
+        (cls.getDeclaredField("empty").apply { isAccessible = true }.get(a) as View).visibility = View.GONE
+        idle()
+        save(a, "library")
     }
 }

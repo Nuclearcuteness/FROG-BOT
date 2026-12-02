@@ -122,10 +122,9 @@ fun showGooPicker(a: Activity, after: () -> Unit = {}) {
         if (force || now - lastRetint > 12_000_000) { after(); a.window.decorView.retintTree(); lastRetint = now }
     }
 
-    val sheet = LinearLayout(a).apply {
+    val sheet = GooPanel(a, dp(30f), GooPanel.Kind.Solid).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-        val p = dp(22f).toInt(); setPadding(p, p, p, dp(16f).toInt())
-        background = GooDrawable(dp(30f), { Theme.hsv(Theme.pondHue, .62f, .12f, .97f) }, { withAlpha(Theme.GLINT, .35f) }, dp(1.5f))
+        val p = dp(22f).toInt(); setPadding(p, p, p, dp(18f).toInt())
     }
     sheet.addView(TextView(a).apply { text = "Goo colour"; textSize = 20f; typeface = UI_BOLD; setTextColor(Theme.TEXT) })
     sheet.addView(TextView(a).apply { text = "Turn for colour. Toward the middle is clearer."; textSize = 13f; setTextColor(Theme.MUTED); setPadding(0, dp(4f).toInt(), 0, dp(6f).toInt()) })
@@ -144,12 +143,7 @@ fun showGooPicker(a: Activity, after: () -> Unit = {}) {
     sheet.addView(swatches)
 
     lateinit var dialog: AlertDialog
-    fun button(label: String, strong: Boolean, click: () -> Unit) = TextView(a).apply {
-        text = label; textSize = 15f; typeface = UI_BOLD; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
-        setTextColor(if (strong) Theme.INK else Theme.TEXT); minHeight = dp(48f).toInt(); setPadding(dp(20f).toInt(), 0, dp(20f).toInt(), 0)
-        background = if (strong) GooDrawable(dp(24f), { Theme.GOO }, { Color.WHITE }, dp(1.5f)) else GooDrawable(dp(24f), { withAlpha(Theme.GLINT, .1f) }, { withAlpha(Theme.GLINT, .3f) }, dp(1f))
-        setOnClickListener { click() }
-    }
+    fun button(label: String, strong: Boolean, click: () -> Unit) = GooButton(a, label, strong) { click() }
     val row = LinearLayout(a).apply { gravity = Gravity.CENTER; setPadding(0, dp(8f).toInt(), 0, 0) }
     row.addView(button("Reset", false) { h = Theme.DEFAULT_HUE; s = Theme.DEFAULT_SAT; wheel.set(h, s); apply(true); preview.jiggle() })
     row.addView(View(a), LinearLayout.LayoutParams(dp(10f).toInt(), 1))

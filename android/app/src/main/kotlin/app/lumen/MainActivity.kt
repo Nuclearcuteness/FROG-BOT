@@ -2,7 +2,6 @@ package app.lumen
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -32,7 +31,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import app.lumen.ui.GooButton
 import app.lumen.ui.GooDrawable
+import app.lumen.ui.GooPanel
+import app.lumen.ui.gooPrompt
+import app.lumen.ui.RoundImage
 import app.lumen.ui.IconButton
 import app.lumen.ui.Jelly
 import app.lumen.ui.SlimeLoader
@@ -167,22 +170,23 @@ class MainActivity : Activity() {
     }
 
     private inner class Tile : LinearLayout(this@MainActivity) {
-        val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
-            background = GooDrawable(dp(14f), { Theme.hsv(Theme.pondHue, .55f, .15f) }, { withAlpha(Theme.GLINT, .19f) }, dp(1f)) }
-        private val title = TextView(context).apply { setTextColor(Theme.TEXT); textSize = 13f; maxLines = 2; typeface = UI_FONT; setPadding(0, dp(6f).toInt(), 0, 0) }
-        private val meta = TextView(context).apply { setTextColor(Theme.MUTED); textSize = 11f }
+        val img = RoundImage(context, dp(12f)).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Theme.hsv(Theme.pondHue, .5f, .2f)) }
+        private val title = TextView(context).apply { setTextColor(Theme.TEXT); textSize = 13.5f; maxLines = 2; minLines = 2; typeface = UI_FONT; setLineSpacing(0f, 1.1f); setPadding(dp(4f).toInt(), dp(8f).toInt(), dp(4f).toInt(), 0) }
+        private val meta = TextView(context).apply { setTextColor(Theme.MUTED); textSize = 11.5f; setPadding(dp(4f).toInt(), dp(2f).toInt(), dp(4f).toInt(), 0) }
         private val bar = Progress(context)
+        private val frame = GooPanel(context, dp(16f), GooPanel.Kind.Sheet, glassOver = true).apply { setPadding(dp(5f).toInt(), dp(5f).toInt(), dp(5f).toInt(), dp(5f).toInt()) }
         init {
             orientation = VERTICAL
             val f = FrameLayout(context)
-            f.addView(img, FrameLayout.LayoutParams(-1, dp(98f).toInt()))
-            f.addView(bar, FrameLayout.LayoutParams(-1, dp(5f).toInt(), Gravity.BOTTOM))
-            addView(f); addView(title); addView(meta)
+            f.addView(img, FrameLayout.LayoutParams(-1, -1))
+            f.addView(bar, FrameLayout.LayoutParams(-1, dp(5f).toInt(), Gravity.BOTTOM).apply { setMargins(dp(8f).toInt(), 0, dp(8f).toInt(), dp(6f).toInt()) })
+            frame.addView(f, LinearLayout.LayoutParams(-1, dp(98f).toInt()))
+            addView(frame); addView(title); addView(meta)
         }
         private val jelly = Jelly(this, stiffness = 380f, damping = 11f) { j -> scaleX = j.sx; scaleY = j.sy }
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h / 2f }
         override fun setPressed(pressed: Boolean) {
-            if (pressed != isPressed) { if (pressed) jelly.hold(.06f) else { jelly.release(); jelly.poke(1.5f) } }
+            if (pressed != isPressed) { if (pressed) { jelly.hold(.035f); frame.pokeAt(frame.width / 2f, frame.height / 2f, dp(160f)) } else { jelly.release(); jelly.poke(1.2f) } }
             super.setPressed(pressed)
         }
         fun bind(t: String, m: String, progress: Float) { title.text = t; meta.text = m; bar.value = progress; bar.invalidate() }
@@ -213,11 +217,8 @@ class MainActivity : Activity() {
         val app = LumenApp.of(this)
         val list = app.recents().take(12)
         for ((uri, title) in list) {
-            val chip = GooChip(this).apply {
-                text = title; maxLines = 1; maxWidth = dp(220f).toInt(); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-                setTextColor(Theme.TEXT); textSize = 13f; setPadding(dp(14f).toInt(), dp(10f).toInt(), dp(14f).toInt(), dp(10f).toInt())
-                background = GooDrawable(dp(20f), { withAlpha(Theme.GOO, .16f) }, { withAlpha(Theme.GOO, .4f) }, dp(1.5f))
-                isClickable = true; isFocusable = true; setOnClickListener { play(uri.toUri()) }
+            val chip = GooButton(this, title.let { if (it.length > 28) it.take(13) + "…" + it.takeLast(12) else it }) { play(uri.toUri()) }.apply {
+                label.textSize = 13.5f; minimumHeight = dp(46f).toInt(); setPadding(dp(18f).toInt(), 0, dp(18f).toInt(), 0); contentDescription = title
             }
             recentRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8f).toInt() })
         }
@@ -230,15 +231,6 @@ class MainActivity : Activity() {
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
             paint.shader = LinearGradient(0f, baseline - textSize * .8f, 0f, baseline.toFloat(), intArrayOf(Theme.GOO_HI, Theme.GOO, Theme.hsv(Theme.hue, .1f + .9f * Theme.sat, .72f)),
                 floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-        }
-    }
-
-    /** Recent-item chip: a blob of goo that squishes when pressed. */
-    private class GooChip(ctx: android.content.Context) : TextView(ctx) {
-        private val jelly = Jelly(this, stiffness = 420f, damping = 10f) { j -> scaleX = j.sx; scaleY = j.sy }
-        override fun setPressed(pressed: Boolean) {
-            if (pressed != isPressed) { if (pressed) jelly.hold(.1f) else jelly.release() }
-            super.setPressed(pressed)
         }
     }
 
@@ -259,12 +251,7 @@ class MainActivity : Activity() {
         play(uri)
     }
 
-    private fun askUrl() {
-        val e = EditText(this).apply { hint = "https://… (stream or any page with a video)"; setSingleLine() }
-        AlertDialog.Builder(this).setTitle("Open URL or web page").setView(e)
-            .setPositiveButton("Play") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { play(it.toUri()) } }
-            .setNegativeButton("Cancel", null).show()
-    }
+    private fun askUrl() = gooPrompt(this, "Open URL or web page", "https://… (a stream or any page with a video)", "Play") { play(it.toUri()) }
 
     override fun onDestroy() { io.shutdownNow(); super.onDestroy() }
 
