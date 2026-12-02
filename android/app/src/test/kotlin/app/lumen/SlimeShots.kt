@@ -60,7 +60,7 @@ class SlimeShots {
     @Test @Config(sdk = [34], qualifiers = "w600dp-h700dp-xxhdpi")
     fun kit() {
         val a = Robolectric.buildActivity(Activity::class.java).also { controllers += it }.setup().get()
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.BG); setPadding(a.dp(24f).toInt(), a.dp(24f).toInt(), a.dp(24f).toInt(), 0) }
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = app.lumen.ui.pondBackground(); setPadding(a.dp(24f).toInt(), a.dp(24f).toInt(), a.dp(24f).toInt(), 0) }
         fun row() = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }.also { col.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(18f).toInt() }) }
         val r1 = row()
         val play = IconButton(a, "play", primary = true); r1.addView(play, LinearLayout.LayoutParams(a.dp(72f).toInt(), a.dp(72f).toInt()))
@@ -76,7 +76,7 @@ class SlimeShots {
         for (t in listOf(0f, .8f, 1.6f, 2.4f, 3.2f)) r3.addView(SlimeLoader(a).apply { frozenTime = t }, LinearLayout.LayoutParams(a.dp(96f).toInt(), a.dp(96f).toInt()))
 
         val r4 = row()
-        r4.addView(android.widget.TextView(a).apply { text = "Active track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x2EA7F76A, Theme.ACCENT, a.dp(2f)) })
+        r4.addView(android.widget.TextView(a).apply { text = "Active track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x2E8CF7B8, Theme.GOO, a.dp(2f)) })
         r4.addView(View(a), LinearLayout.LayoutParams(a.dp(12f).toInt(), 1))
         r4.addView(android.widget.TextView(a).apply { text = "Other track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x16BFFFD8, 0x26BFFFD8, a.dp(1f)) })
         r4.addView(View(a), LinearLayout.LayoutParams(a.dp(12f).toInt(), 1))

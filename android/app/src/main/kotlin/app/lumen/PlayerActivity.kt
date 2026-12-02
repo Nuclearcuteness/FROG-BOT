@@ -948,7 +948,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private fun section(t: String) = text(11f, Theme.MUTED, bold = true).apply { text = t.uppercase(Locale.ROOT); letterSpacing = 0.08f; setPadding(0, dp(14f).toInt(), 0, dp(6f).toInt()) }
     private fun card(title: String, body: String, active: Boolean = false, onClick: (() -> Unit)? = null) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = if (active) GooDrawable(dp(14f), 0x2EA7F76A, Theme.ACCENT, dp(2f)) else GooDrawable(dp(14f), 0x16BFFFD8, 0x26BFFFD8, dp(1f))
+        background = if (active) GooDrawable(dp(14f), 0x2E8CF7B8, Theme.GOO, dp(2f)) else GooDrawable(dp(14f), 0x16BFFFD8, 0x26BFFFD8, dp(1f))
         setPadding(dp(12f).toInt(), dp(10f).toInt(), dp(12f).toInt(), dp(10f).toInt())
         addView(text(13f, bold = true).apply { text = title })
         if (body.isNotEmpty()) addView(text(11.5f, Theme.MUTED).apply { text = body; setPadding(0, dp(4f).toInt(), 0, 0); setLineSpacing(0f, 1.15f) })
