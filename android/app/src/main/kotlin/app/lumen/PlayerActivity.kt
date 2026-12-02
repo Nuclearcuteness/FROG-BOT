@@ -184,6 +184,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     // =========================================================== UI build ==
     private fun text(size: Float, color: Int = Theme.TEXT, bold: Boolean = false) = TextView(this).apply {
         textSize = size; setTextColor(color); typeface = if (bold) UI_BOLD else UI_FONT; includeFontPadding = false
+        setShadowLayer(dp(3f), 0f, 0f, 0x8C000000.toInt())          // readable through the clear goo over bright video
     }
 
     private fun button(icon: String, sizeDp: Float = 44f, primary: Boolean = false, onClick: (View) -> Unit) =
@@ -260,7 +261,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         root.addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
 
         loader = SlimeLoader(this).apply { visibility = View.GONE; contentDescription = "Loading" }
-        root.addView(loader, FrameLayout.LayoutParams(dp(84f).toInt(), dp(96f).toInt(), Gravity.CENTER))
+        root.addView(loader, FrameLayout.LayoutParams(dp(104f).toInt(), dp(104f).toInt(), Gravity.CENTER))
         updateBusy()
 
         pill = Pill(this)

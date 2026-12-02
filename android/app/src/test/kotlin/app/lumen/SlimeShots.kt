@@ -73,8 +73,7 @@ class SlimeShots {
         val drag = SeekBar(a); col.addView(drag, LinearLayout.LayoutParams(-1, a.dp(40f).toInt()))
 
         val r3 = row()
-        for (t in listOf(0f, .3f, .55f, .8f)) r3.addView(SlimeLoader(a).apply { frozenTime = t * .95f }, LinearLayout.LayoutParams(a.dp(84f).toInt(), a.dp(96f).toInt()))
-        r3.addView(SlimeLoader(a, asleep = true, bounce = false), LinearLayout.LayoutParams(a.dp(96f).toInt(), a.dp(88f).toInt()))
+        for (t in listOf(0f, .8f, 1.6f, 2.4f, 3.2f)) r3.addView(SlimeLoader(a).apply { frozenTime = t }, LinearLayout.LayoutParams(a.dp(96f).toInt(), a.dp(96f).toInt()))
 
         val r4 = row()
         r4.addView(android.widget.TextView(a).apply { text = "Active track"; setTextColor(Theme.TEXT); setPadding(40, 30, 40, 30); background = GooDrawable(a.dp(14f), 0x2EA7F76A, Theme.ACCENT, a.dp(2f)) })
@@ -90,7 +89,9 @@ class SlimeShots {
         val t0 = SystemClock.uptimeMillis()
         drag.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, drag.width * .3f, drag.height / 2f, 0))
         drag.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 16, MotionEvent.ACTION_MOVE, drag.width * .48f, drag.height / 2f, 0))   // a fast flick
-        squashed.isPressed = true; pressed.isPressed = true
+        for (b in listOf(squashed, pressed)) {                       // a finger lands off-centre: the goo dents right there
+            b.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, b.width * .72f, b.height * .28f, 0))
+        }
         pill.show("Speed 1.5×", 60_000)
         save(a, "slime-kit")
         assertTrue(drag.dragging)
@@ -111,7 +112,7 @@ class SlimeShots {
         content.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFFFC56B.toInt(), 0xFFF2614C.toInt(), 0xFF3A1F4F.toInt(), 0xFF0B1022.toInt()))
         val loader = a.window.decorView.findViewsOfType(SlimeLoader::class.java).single()
         assertEquals("slime hops while the source loads", View.VISIBLE, loader.visibility)
-        loader.frozenTime = .3f
+        loader.frozenTime = 1.1f
         save(a, "player-loading")
         fake.props["track-list"] = """[{"id":1,"type":"video","codec":"hevc","demux-w":3840,"demux-h":2160,"demux-fps":24,"selected":true},{"id":1,"type":"audio","codec":"eac3","demux-channel-count":6,"selected":true}]"""
         fake.emit("duration", 5400.0); fake.event(Mpv.EV_FILE_LOADED)

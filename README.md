@@ -128,11 +128,11 @@ A native Kotlin port of Lumen, built on libmpv (mpv 0.41 / FFmpeg 8.1).
 - DVD menus: libdvdread 6.1.3 + libdvdnav 6.1.1 compiled with the NDK into `liblumendvd.so` (`dvd-native/build.sh`), streamed to mpv as MPEG-PS segments over an OS pipe. ISOs opened through the system picker work without a storage permission.
 - Gestures, inspector, picture-in-picture, Android TV / D-pad, per-ABI APKs (16 KB page aligned).
 
-Look and feel: the whole Android app is made of slime.
-- Buttons are goo blobs that squash under your finger and wobble back. The motion is a real spring simulation, and a still slime uses no frames.
-- The seek bar is a gel tube filling with green goo. The playhead droplet stretches along the tube when you drag fast.
-- Loading and buffering show a hopping slime. Toasts splat in and plop away, and an empty library shows a sleeping slime.
-- System "animations off" makes every slime still. Screenshots are in `docs/slime/`.
+Look and feel: Liquid Glass made of slime. Every control is clear, lit-through goo, and nothing has weight or falls.
+- Goo surfaces are simulated with surface tension: they dent exactly where your finger lands, ripples run round the edge, and they settle like thick liquid.
+- The seek bar is a clear tube filling with green goo. The playhead bead smears along the tube when you drag fast.
+- Loading and buffering show a floating, slowly morphing goo blob. Toasts swell in as drops of dark goo.
+- System "animations off" stills everything. Screenshots are in `docs/slime/`.
 
 Build:
 

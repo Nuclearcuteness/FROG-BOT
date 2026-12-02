@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.BG) }
 
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20f).toInt(), dp(18f).toInt(), dp(12f).toInt(), dp(8f).toInt()) }
-        header.addView(SlimeLoader(this, bounce = false).apply { contentDescription = "Lumen"; isClickable = true; setOnClickListener { jiggle() } },
+        header.addView(SlimeLoader(this, morph = .045f, speed = 1.4f).apply { contentDescription = "Lumen"; isClickable = true; setOnClickListener { jiggle() } },
             LinearLayout.LayoutParams(dp(42f).toInt(), dp(42f).toInt()))
         header.addView(GooText(this).apply { text = "lumen"; textSize = 28f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL); setTextColor(Theme.TEXT); setPadding(dp(10f).toInt(), 0, 0, 0) },
             LinearLayout.LayoutParams(0, -2, 1f))
@@ -87,8 +87,8 @@ class MainActivity : Activity() {
         body.addView(grid)
         empty = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(SlimeLoader(context, asleep = true, bounce = false).apply { contentDescription = "Sleeping slime"; isClickable = true
-                setOnClickListener { asleep = !asleep; jiggle(); invalidate() } }, LinearLayout.LayoutParams(dp(110f).toInt(), dp(100f).toInt()))
+            addView(SlimeLoader(context, morph = .06f, speed = 1.1f).apply { contentDescription = "Goo"; isClickable = true
+                setOnClickListener { jiggle() } }, LinearLayout.LayoutParams(dp(132f).toInt(), dp(132f).toInt()))
             addView(TextView(context).apply { setTextColor(Theme.MUTED); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(32f).toInt(), dp(14f).toInt(), dp(32f).toInt(), 0)
                 text = "No videos found yet.\nOpen a file, a URL, a web page or a DVD above, or allow access to your videos." })
         }
@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             addView(f); addView(title); addView(meta)
         }
         private val jelly = Jelly(this, stiffness = 380f, damping = 11f) { j -> scaleX = j.sx; scaleY = j.sy }
-        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h.toFloat() }
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h / 2f }
         override fun setPressed(pressed: Boolean) {
             if (pressed != isPressed) { if (pressed) jelly.hold(.06f) else { jelly.release(); jelly.poke(1.5f) } }
             super.setPressed(pressed)

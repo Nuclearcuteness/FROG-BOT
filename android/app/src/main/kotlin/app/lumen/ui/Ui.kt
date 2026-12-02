@@ -35,7 +35,7 @@ object Theme {
     const val INK = 0xFF102012.toInt()
     const val TEXT = 0xFFECF5F0.toInt()
     const val MUTED = 0xFFA8BBB5.toInt()
-    const val GLASS = 0xE40E1C1F.toInt()       // dark pond goo, readable over any video
+    const val GLASS = 0xA80B191C.toInt()       // clear dark goo: video shows through, text stays readable
     const val EDGE = 0x33BFFFD8
     const val TRACK = 0x3A6E8C84
     const val BUFFER = 0x55BFFFD8
@@ -61,13 +61,20 @@ fun fmtTime(t: Double?, hours: Boolean = false): String {
     return if (h > 0 || hours) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-// ============================================================== slime kit ==
+// =============================================================== goo kit ==
+//
+// "Liquid glass, but slime": clear, lit-through goo.  Nothing has weight or falls –
+// shapes float centred and only behave like slime: the surface dents where it's
+// touched, ripples travel around it, and it settles viscously.  All shaders are built
+// per size; per frame only node positions change, and frames are requested only while
+// something is actually moving.
+
+/** Spring + damping + viscosity simulation shared by the goo views. */
+private fun animOn() = ValueAnimator.areAnimatorsEnabled()
 
 /**
- * Jelly physics: one under-damped spring for squash & stretch.  [x] > 0 squashes
- * (wider, shorter), x < 0 stretches; volume is preserved (sy = 1 / sx).  It only asks
- * for frames while it is moving, so a resting slime costs nothing.  With system
- * animations off it snaps straight to its target.
+ * Isotropic jelly pulse: [x] > 0 swells wide, < 0 tall, volume kept (sy = 1/sx).
+ * Always pivots on the centre: goo here has no "down".
  */
 class Jelly(private val view: View, private val stiffness: Float = 420f, private val damping: Float = 12f,
             private val onFrame: (Jelly) -> Unit = { view.invalidate() }) {
@@ -78,13 +85,9 @@ class Jelly(private val view: View, private val stiffness: Float = 420f, private
     private var last = 0L
     val sx get() = 1f + x
     val sy get() = 1f / (1f + x)
-    val moving get() = running
 
-    /** Hold a deformation (e.g. while pressed). */
     fun hold(amount: Float) { target = amount; kick() }
-    /** Let go: springs back to rest with a few wobbles. */
     fun release() { target = 0f; kick() }
-    /** Add velocity (a flick, a landing). */
     fun poke(velocity: Float) { v += velocity; kick() }
     fun snap(to: Float = 0f) { target = to; x = to; v = 0f; onFrame(this) }
 
@@ -93,99 +96,220 @@ class Jelly(private val view: View, private val stiffness: Float = 420f, private
             val now = System.nanoTime()
             var dt = if (last == 0L) 1f / 60 else ((now - last) / 1e9f).coerceAtMost(1f / 20)
             last = now
-            while (dt > 0f) {                                       // fixed 4 ms substeps: stable at any refresh rate
-                val h = minOf(dt, 0.004f); dt -= h
-                v += (-(x - target) * stiffness - v * damping) * h
-                x += v * h
-            }
-            x = x.coerceIn(-0.45f, 0.6f)
-            if (kotlin.math.abs(x - target) < 0.0015f && kotlin.math.abs(v) < 0.02f) { x = target; v = 0f; running = false }
+            while (dt > 0f) { val h = minOf(dt, 0.004f); dt -= h; v += (-(x - target) * stiffness - v * damping) * h; x += v * h }
+            x = x.coerceIn(-0.4f, 0.5f)
+            if (abs(x - target) < 0.0015f && abs(v) < 0.02f) { x = target; v = 0f; running = false }
             onFrame(this@Jelly)
             if (running) view.postOnAnimation(this)
         }
     }
 
     private fun kick() {
-        if (!ValueAnimator.areAnimatorsEnabled()) { x = target; v = 0f; running = false; onFrame(this); return }
+        if (!animOn()) { x = target; v = 0f; running = false; onFrame(this); return }
         if (!running) { running = true; last = 0L; view.postOnAnimation(tick) }
     }
 }
 
-/** A slime body: rounded dome, wider and heavier at the bottom (built once per size). */
-fun slimePath(out: Path, l: Float, t: Float, r: Float, b: Float): Path {
-    val w = r - l; val h = b - t; val cx = (l + r) / 2
-    out.reset()
-    out.moveTo(cx, t)
-    out.cubicTo(cx + w * .36f, t, r, t + h * .38f, r, t + h * .66f)
-    out.cubicTo(r, b - h * .04f, cx + w * .32f, b, cx, b)
-    out.cubicTo(cx - w * .32f, b, l, b - h * .04f, l, t + h * .66f)
-    out.cubicTo(l, t + h * .38f, cx - w * .36f, t, cx, t)
-    out.close()
-    return out
+/**
+ * A goo surface: [n] nodes around a rounded rectangle (or circle), each displaced along
+ * its normal by a damped spring and coupled to its neighbours by surface tension, so a
+ * poke makes a dent that ripples round the edge and then settles.  An optional ambient
+ * morph keeps a free blob gently alive.
+ */
+class GooBody(private val view: View, private val n: Int = 40) {
+    private val rx = FloatArray(n); private val ry = FloatArray(n)
+    private val nx = FloatArray(n); private val ny = FloatArray(n)
+    private val ang = FloatArray(n)
+    private val d = FloatArray(n); private val v = FloatArray(n); private val hold = FloatArray(n)
+    private var cx = 0f; private var cy = 0f; private var size = 1f
+    private var running = false; private var last = 0L
+    var stiffness = 240f; var damping = 7.5f; var tension = 1400f
+    /** Idle morph amplitude as a fraction of the body's size (0 = still). */
+    var ambient = 0f; set(v) { field = v; if (v > 0f) kick() }
+    var ambientSpeed = 1f
+    /** Seconds into the ambient morph, for deterministic snapshots; null = live clock. */
+    var frozenTime: Float? = null
+    private var t = 0f
+
+    fun layout(l: Float, t: Float, r: Float, b: Float, radius: Float) {
+        val w = r - l; val h = b - t; val rad = min(radius, min(w, h) / 2)
+        cx = (l + r) / 2; cy = (t + b) / 2; size = min(w, h)
+        val sw = w - 2 * rad; val sh = h - 2 * rad; val arc = (Math.PI * rad / 2).toFloat()
+        val total = 2 * sw + 2 * sh + 4 * arc
+        // clockwise: top edge, TR arc, right edge, BR arc, bottom edge, BL arc, left edge, TL arc
+        val lens = floatArrayOf(sw, arc, sh, arc, sw, arc, sh, arc)
+        for (i in 0 until n) {
+            var s = total * i / n
+            var seg = 0
+            while (seg < 7 && s >= lens[seg]) { s -= lens[seg]; seg++ }
+            val f = if (lens[seg] > 0f) (s / lens[seg]).coerceIn(0f, 1f) else 0f
+            var px: Float; var py: Float; var ox: Float; var oy: Float
+            when (seg) {
+                0 -> { px = l + rad + s; py = t; ox = 0f; oy = -1f }
+                2 -> { px = r; py = t + rad + s; ox = 1f; oy = 0f }
+                4 -> { px = r - rad - s; py = b; ox = 0f; oy = 1f }
+                6 -> { px = l; py = b - rad - s; ox = -1f; oy = 0f }
+                else -> {
+                    val ccx = if (seg == 1 || seg == 3) r - rad else l + rad
+                    val ccy = if (seg == 1 || seg == 7) t + rad else b - rad
+                    val a0 = when (seg) { 1 -> -Math.PI / 2; 3 -> 0.0; 5 -> Math.PI / 2; else -> Math.PI }
+                    val an = a0 + f * Math.PI / 2
+                    ox = kotlin.math.cos(an).toFloat(); oy = kotlin.math.sin(an).toFloat(); px = ccx + ox * rad; py = ccy + oy * rad
+                }
+            }
+            rx[i] = px; ry[i] = py; nx[i] = ox; ny[i] = oy
+            ang[i] = kotlin.math.atan2(py - cy, px - cx)
+        }
+        if (!animOn()) settleAmbient()
+    }
+
+    private fun ambientAt(i: Int, time: Float): Float {
+        if (ambient <= 0f) return 0f
+        val a = ang[i]; val tt = time * ambientSpeed
+        return size * ambient * (.55f * kotlin.math.sin(2 * a + 1.3f * tt) + .3f * kotlin.math.sin(3 * a - .9f * tt + 1f) + .15f * kotlin.math.sin(5 * a + 2.1f * tt))
+    }
+
+    private fun settleAmbient() { val tt = frozenTime ?: 0f; for (i in 0 until n) { d[i] = hold[i] + ambientAt(i, tt); v[i] = 0f } }
+
+    /** Dent the surface at (x, y) and keep it pressed in until [release]. */
+    fun press(x: Float, y: Float, depth: Float, spread: Float = .22f) {
+        val sg = size * spread
+        for (i in 0 until n) { val dx = rx[i] - x; val dy = ry[i] - y; hold[i] = -depth * kotlin.math.exp(-(dx * dx + dy * dy) / (2 * sg * sg)) }
+        kick()
+    }
+    /** Squeeze evenly all round (keyboard / D-pad press). */
+    fun squeeze(depth: Float) { for (i in 0 until n) hold[i] = -depth; kick() }
+    fun release() { java.util.Arrays.fill(hold, 0f); kick() }
+    /** Flick the surface at (x, y): an outward/inward impulse that ripples away. */
+    fun poke(x: Float, y: Float, speed: Float, spread: Float = .25f) {
+        val sg = size * spread
+        for (i in 0 until n) { val dx = rx[i] - x; val dy = ry[i] - y; v[i] += speed * kotlin.math.exp(-(dx * dx + dy * dy) / (2 * sg * sg)) }
+        kick()
+    }
+    fun pokeCenter(speed: Float) = poke(cx, cy, speed, spread = 4f)
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = System.nanoTime()
+            var dt = if (last == 0L) 1f / 60 else ((now - last) / 1e9f).coerceAtMost(1f / 20)
+            last = now; t += dt
+            var moving = ambient > 0f && view.isShown
+            while (dt > 0f) {
+                val h = minOf(dt, 0.004f); dt -= h
+                for (i in 0 until n) {
+                    val target = hold[i] + ambientAt(i, t)
+                    val lap = d[(i + n - 1) % n] + d[(i + 1) % n] - 2 * d[i]
+                    v[i] += (-(d[i] - target) * stiffness - v[i] * damping + lap * tension) * h
+                }
+                for (i in 0 until n) d[i] += v[i] * h
+            }
+            if (!moving) for (i in 0 until n) if (abs(d[i] - hold[i]) > .05f || abs(v[i]) > 1f) { moving = true; break }
+            view.invalidate()
+            running = moving
+            if (running) view.postOnAnimation(this) else for (i in 0 until n) { d[i] = hold[i]; v[i] = 0f }
+        }
+    }
+
+    fun kick() {
+        if (!animOn()) { settleAmbient(); view.invalidate(); return }
+        if (!running && view.isAttachedToWindow) { running = true; last = 0L; view.postOnAnimation(tick) }
+    }
+
+    /** Smooth closed outline through the displaced nodes (quadratic splines through midpoints). */
+    fun path(out: Path): Path {
+        out.reset()
+        fun x(i: Int) = rx[i] + nx[i] * d[i]
+        fun y(i: Int) = ry[i] + ny[i] * d[i]
+        out.moveTo((x(n - 1) + x(0)) / 2, (y(n - 1) + y(0)) / 2)
+        for (i in 0 until n) { val j = (i + 1) % n; out.quadTo(x(i), y(i), (x(i) + x(j)) / 2, (y(i) + y(j)) / 2) }
+        out.close()
+        return out
+    }
 }
 
 /**
- * Gel material: lighter cap, rich body, thicker darker edge (subsurface depth),
- * one feathered mint glint top-left with a tiny sparkle, and a soft contact shadow.
- * Shaders are built in [layout] only; [draw] never allocates.
+ * Clear goo material, lit from the top-left: a thin body tint that thickens toward the
+ * edge (fresnel), light focused through the volume onto the far side (caustic), a bright
+ * rim catching the light, and one feathered specular highlight.  No contact shadow –
+ * only a faint even halo so it reads over bright video.
  */
-class Gel(private val top: Int = Theme.GEL_TOP, private val mid: Int = Theme.ACCENT, private val low: Int = Theme.GEL_LOW,
-          private val seam: Int = Theme.SEAM, private val edge: Int = Theme.SHOULDER, private val glintAlpha: Float = .95f) {
+class GooMaterial(private val tint: Int = Theme.ACCENT, private val center: Float = .1f, private val edge: Float = .48f,
+                  private val causticAlpha: Float = .5f, private val rimDp: Float = 1.3f, private val halo: Float = .0f,
+                  private val edgeLight: Float = .5f) {
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val depth = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val spark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.WHITE, .85f) }
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glintOval = RectF(); private val shadowOval = RectF()
-    private var sparkX = 0f; private var sparkY = 0f; private var sparkR = 0f
-    private val m = Matrix()
+    private val caustic = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val spec = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val specOval = RectF(); private val sheenOval = RectF(); private val glowRect = RectF()
+    private var glowR = 0f
 
-    fun layout(l: Float, t: Float, r: Float, b: Float) {
-        val w = r - l; val h = b - t; val cx = (l + r) / 2
-        body.shader = LinearGradient(0f, t, 0f, b, intArrayOf(top, mid, low, seam), floatArrayOf(0f, .42f, .84f, 1f), Shader.TileMode.CLAMP)
-        val rr = max(w, h) * .72f
-        depth.shader = RadialGradient(cx, t + h * .38f, rr, intArrayOf(0, 0, withAlpha(edge, .55f)), floatArrayOf(0f, .62f, 1f), Shader.TileMode.CLAMP)
-        val gw = min(w * .4f, h * 1.1f); val gh = min(h * .3f, gw * .62f)
-        glintOval.set(l + min(w * .14f, h * .3f), t + h * .09f, l + min(w * .14f, h * .3f) + gw, t + h * .09f + gh)
-        glint.shader = RadialGradient(glintOval.centerX(), glintOval.centerY(), gw / 2,
-            intArrayOf(withAlpha(Theme.GLINT, glintAlpha), withAlpha(Theme.GLINT, glintAlpha * .32f), 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
-            .also { m.setScale(1f, gh / gw, glintOval.centerX(), glintOval.centerY()); it.setLocalMatrix(m) }
-        sparkX = glintOval.left + gw * .3f; sparkY = glintOval.top + gh * .38f; sparkR = max(1f, min(w, h) * .035f)
-        shadowOval.set(l + w * .06f, b - h * .06f, r - w * .06f, b + h * .1f)
-        shadow.shader = RadialGradient(cx, shadowOval.centerY(), w * .48f, intArrayOf(0x70000000, 0), null, Shader.TileMode.CLAMP)
-            .also { val k = Matrix(); k.setScale(1f, shadowOval.height() / shadowOval.width(), cx, shadowOval.centerY()); it.setLocalMatrix(k) }
+    fun layout(view: View, l: Float, t: Float, r: Float, b: Float) {
+        val w = r - l; val h = b - t; val cx = (l + r) / 2; val cy = (t + b) / 2; val m = min(w, h)
+        // fresnel: thin and clear in the middle, thicker and lit at the edge
+        body.shader = RadialGradient(cx - w * .08f, cy - h * .1f, max(w, h) * .6f,
+            intArrayOf(withAlpha(GooDrawable.blend(tint, Theme.GLINT, edgeLight * .5f), center), withAlpha(tint, (center + edge) / 2),
+                withAlpha(GooDrawable.blend(tint, Theme.GLINT, edgeLight), edge)),
+            floatArrayOf(0f, .74f, 1f), Shader.TileMode.CLAMP)
+        caustic.shader = RadialGradient(cx + w * .2f, cy + h * .26f, m * .5f, intArrayOf(withAlpha(Theme.GLINT, causticAlpha), withAlpha(tint, causticAlpha * .3f), 0),
+            floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
+        rim.strokeWidth = view.dp(rimDp)
+        rim.shader = LinearGradient(l, t, r, b, intArrayOf(withAlpha(Color.WHITE, .9f), withAlpha(Theme.GLINT, .18f), withAlpha(tint, .12f), withAlpha(Theme.GLINT, .65f)),
+            floatArrayOf(0f, .38f, .7f, 1f), Shader.TileMode.CLAMP)
+        val sw = min(w * .34f, m * .62f); val sh = min(h * .16f, sw * .42f)
+        specOval.set(l + min(w * .16f, m * .22f), t + h * .12f, l + min(w * .16f, m * .22f) + sw, t + h * .12f + sh)
+        spec.shader = RadialGradient(specOval.centerX(), specOval.centerY(), sw / 2, intArrayOf(withAlpha(Color.WHITE, .95f), withAlpha(Theme.GLINT, .35f), 0),
+            floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP).also { val k = Matrix(); k.setScale(1f, sh / sw, specOval.centerX(), specOval.centerY()); it.setLocalMatrix(k) }
+        // light scattered inside the volume: a soft glow that sits low and centred
+        sheenOval.set(cx - w * .42f, cy - h * .2f, cx + w * .42f, cy + h * .46f)
+        sheen.shader = RadialGradient(cx, cy + h * .14f, m * .46f, intArrayOf(withAlpha(GooDrawable.blend(tint, Theme.GLINT, .4f), causticAlpha * .55f), 0),
+            null, Shader.TileMode.CLAMP).also { val k = Matrix(); k.setScale(w / m, h / m, cx, cy + h * .14f); it.setLocalMatrix(k) }
+        glowR = m * .5f + view.dp(10f)
+        glowRect.set(l - view.dp(10f), t - view.dp(10f), r + view.dp(10f), b + view.dp(10f))
+        glow.shader = RadialGradient(cx, cy, max(w, h) / 2 + view.dp(10f), intArrayOf(withAlpha(Color.BLACK, halo), withAlpha(Color.BLACK, halo), 0),
+            floatArrayOf(0f, (max(w, h) / 2) / (max(w, h) / 2 + view.dp(10f)), 1f), Shader.TileMode.CLAMP)
+            .also { val k = Matrix(); k.setScale(1f, (h + view.dp(20f)) / (w + view.dp(20f)), cx, cy); it.setLocalMatrix(k) }
     }
 
-    fun drawShadow(c: Canvas) = c.drawOval(shadowOval, shadow)
+    fun drawHalo(c: Canvas) { if (halo > 0f) c.drawOval(glowRect, glow) }
 
-    fun draw(c: Canvas, path: Path, sparkle: Boolean = true) {
+    fun draw(c: Canvas, path: Path) {
         c.drawPath(path, body)
-        c.drawPath(path, depth)
-        c.drawOval(glintOval, glint)
-        if (sparkle) c.drawCircle(sparkX, sparkY, sparkR, spark)
+        if (causticAlpha > 0f) c.drawPath(path, caustic)
+        if (causticAlpha > 0f) c.drawPath(path, sheen)
+        c.drawPath(path, rim)
+        c.drawOval(specOval, spec)
     }
 }
 
-/** Dark pond-goo surface for panels, sheets, chips and cards: thick, translucent, with a mint rim. */
+/** Static goo-glass surface for panels, sheets, chips and cards: translucent tint, lit rim, inner sheen. */
 class GooDrawable(private val radius: Float, private val fill: Int = Theme.GLASS, private val rim: Int = Theme.EDGE,
                   private val rimWidth: Float = 1.5f) : Drawable() {
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = rimWidth }
-    private val r = RectF(); private val e = RectF()
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF(); private val e = RectF(); private val s = RectF()
     private var alpha = 255
 
     override fun onBoundsChange(b: android.graphics.Rect) {
         r.set(b); e.set(b); e.inset(rimWidth / 2, rimWidth / 2)
-        val lift = withAlpha(blend(fill, Theme.GLINT, .08f), Color.alpha(fill) / 255f)
-        body.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(lift, fill, blend(fill, Theme.SHOULDER, .25f)), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-        edge.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(rim, withAlpha(rim, Color.alpha(rim) / 255f * .2f), withAlpha(Theme.ACCENT2, .22f)),
+        val a = Color.alpha(fill) / 255f
+        body.shader = LinearGradient(r.left, r.top, r.right, r.bottom,
+            intArrayOf(withAlpha(blend(fill, Theme.GLINT, .1f), a), fill, withAlpha(blend(fill, Theme.ACCENT, .14f), min(1f, a * 1.08f))),
             floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        edge.shader = LinearGradient(r.left, r.top, r.right, r.bottom,
+            intArrayOf(withAlpha(Color.WHITE, Color.alpha(rim) / 255f * 1.6f), withAlpha(rim, Color.alpha(rim) / 255f * .25f), withAlpha(Theme.GLINT, Color.alpha(rim) / 255f * 1.1f)),
+            floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        s.set(r.left + rimWidth, r.top + rimWidth, r.right - rimWidth, r.top + min(r.height() * .45f, radius * 1.4f))
+        sheen.shader = LinearGradient(0f, s.top, 0f, s.bottom, intArrayOf(withAlpha(Color.WHITE, .07f), 0), null, Shader.TileMode.CLAMP)
     }
 
     override fun draw(c: Canvas) {
-        body.alpha = alpha; edge.alpha = alpha
+        body.alpha = alpha; edge.alpha = alpha; sheen.alpha = alpha
         val rad = min(radius, r.height() / 2)
         c.drawRoundRect(r, rad, rad, body)
+        if (rad > 0f) c.drawRoundRect(s, rad, rad, sheen) else c.drawRect(s, sheen)
         c.drawRoundRect(e, rad, rad, edge)
     }
 
@@ -201,72 +325,80 @@ class GooDrawable(private val radius: Float, private val fill: Int = Theme.GLASS
 }
 
 /**
- * Vector icon on a slime: the primary action is a fat green goo blob that squashes when
- * pressed and wobbles back; other buttons grow a translucent goo bubble under the finger.
+ * Vector icon in a drop of goo.  The primary action is a clear green goo orb; other
+ * buttons grow a clear goo bubble under the finger.  Touching dents the surface right
+ * where the finger is; letting go ripples it back.
  */
 @android.annotation.SuppressLint("ViewConstructor")   // created in code, never inflated
 class IconButton(ctx: Context, icon: String, private val primary: Boolean = false, private val resting: Float = 0f) : View(ctx) {
     var icon: String = icon
-        set(v) { if (v != field) { field = v; contentDescription = v; rebuild(); jelly.poke(if (primary) 3.5f else 2f); invalidate() } }
+        set(v) { if (v != field) { field = v; contentDescription = v; rebuild(); goo.pokeCenter(if (primary) 260f else 160f); invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var bubble = resting                                    // 0..1 goo bubble behind a secondary icon
+    private var bubble = resting
     var checked = false
-        set(v) { if (v != field) { field = v; jelly.poke(2.5f) }; invalidate() }
-    private val jelly = Jelly(this)
+        set(v) { if (v != field) { field = v; goo.pokeCenter(180f) }; invalidate() }
+    private val goo = GooBody(this, if (primary) 44 else 36)
+    private val jelly = Jelly(this, stiffness = 380f, damping = 10f)
+    private var touchX = -1f; private var touchY = -1f
     init { isClickable = true; isFocusable = true; contentDescription = icon }
 
-    // feel from the framework's pressed state: View keeps all click/accessibility handling
+    @android.annotation.SuppressLint("ClickableViewAccessibility")   // only records where the finger is; super handles the click
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { touchX = e.x; touchY = e.y }
+        return super.onTouchEvent(e)
+    }
+
     override fun setPressed(pressed: Boolean) {
         if (pressed != isPressed) {
-            if (pressed) jelly.hold(if (primary) .16f else .12f) else jelly.release()
+            val r = min(width, height) / 2f
+            if (pressed) {
+                if (touchX >= 0f) goo.press(touchX, touchY, r * .2f) else goo.squeeze(r * .08f)
+                jelly.hold(.05f)
+            } else { goo.release(); jelly.release(); jelly.poke(1.2f) }
             animateBubble(if (pressed) 1f else if (isFocused) .7f else resting)
+            if (!pressed) { touchX = -1f; touchY = -1f }
         }
         super.setPressed(pressed)
     }
 
     override fun onFocusChanged(gain: Boolean, direction: Int, prev: android.graphics.Rect?) {
         super.onFocusChanged(gain, direction, prev)
-        animateBubble(if (gain) .7f else resting); if (gain) jelly.poke(2.2f)                // TV / keyboard focus
+        animateBubble(if (gain) .7f else resting); if (gain) goo.pokeCenter(140f)               // TV / keyboard focus
     }
 
     private var bubbleAnim: ValueAnimator? = null
     private fun animateBubble(to: Float) {
         bubbleAnim?.cancel()
-        bubbleAnim = ValueAnimator.ofFloat(bubble, to).apply {
-            duration = 140; addUpdateListener { bubble = it.animatedValue as Float; invalidate() }; start()
-        }
+        bubbleAnim = ValueAnimator.ofFloat(bubble, to).apply { duration = 160; addUpdateListener { bubble = it.animatedValue as Float; invalidate() }; start() }
     }
 
-    // geometry and shaders are rebuilt only when size or icon changes: onDraw never allocates
+    // geometry and shaders are rebuilt only when size or icon changes; per frame only the outline moves
     private val fillPath = Path()
     private val strokePath = Path()
-    private val blob = Path()
-    private val bubblePath = Path()
+    private val outline = Path()
     private val tmp = RectF()
-    private val gel = Gel()
-    private val goo = Gel(withAlpha(Theme.GLINT, .32f), withAlpha(Theme.ACCENT2, .2f), withAlpha(Theme.ACCENT2, .26f),
-        withAlpha(Theme.SEAM, .45f), Theme.SHOULDER, glintAlpha = .55f)
+    private val orb = GooMaterial(Theme.ACCENT, center = .34f, edge = .82f, causticAlpha = .7f, halo = .12f, edgeLight = .55f)
+    private val clear = GooMaterial(Theme.GLINT, center = .08f, edge = .34f, causticAlpha = .4f, rimDp = 1.1f, edgeLight = .6f)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Theme.TEXT }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        val r = min(w, h) / 2f; val cx = w / 2f; val cy = h / 2f
-        slimePath(blob, cx - r * .78f, cy - r * .62f, cx + r * .78f, cy + r * .82f)
-        gel.layout(cx - r * .78f, cy - r * .62f, cx + r * .78f, cy + r * .82f)
-        slimePath(bubblePath, cx - r * .86f, cy - r * .8f, cx + r * .86f, cy + r * .82f)
-        goo.layout(cx - r * .86f, cy - r * .8f, cx + r * .86f, cy + r * .82f)
+        val r = min(w, h) / 2f; val cx = w / 2f; val cy = h / 2f; val k = if (primary) .82f else .8f
+        goo.layout(cx - r * k, cy - r * k, cx + r * k, cy + r * k, r * k)
+        (if (primary) orb else clear).layout(this, cx - r * k, cy - r * k, cx + r * k, cy + r * k)
         ring.strokeWidth = dp(2f)
+        p.setShadowLayer(dp(2f), 0f, 0f, withAlpha(Color.BLACK, .55f))       // glyph stays crisp over any video
         rebuild()
     }
 
     private fun rebuild() {
         fillPath.reset(); strokePath.reset()
         val w = width.toFloat(); val h = height.toFloat(); if (w <= 0f) return
-        val r = min(w, h) / 2; val cx = w / 2; val cy = h / 2 + if (primary) r * .12f else 0f
-        val s = r * (if (primary) 0.36f else 0.5f)
+        val r = min(w, h) / 2; val cx = w / 2; val cy = h / 2
+        val s = r * (if (primary) 0.4f else 0.5f)
         fun box(x0: Float, y0: Float, x1: Float, y1: Float): RectF { tmp.set(cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s); return tmp }
         val f = fillPath; val k = strokePath
         when (icon) {
-            "play" -> { f.moveTo(cx - .45f * s, cy - .75f * s); f.lineTo(cx + .8f * s, cy); f.lineTo(cx - .45f * s, cy + .75f * s); f.close() }
+            "play" -> { f.moveTo(cx - .4f * s, cy - .75f * s); f.lineTo(cx + .85f * s, cy); f.lineTo(cx - .4f * s, cy + .75f * s); f.close() }
             "pause" -> { f.addRoundRect(box(-.6f, -.7f, -.15f, .7f), 3f, 3f, Path.Direction.CW); f.addRoundRect(box(.15f, -.7f, .6f, .7f), 3f, 3f, Path.Direction.CW) }
             "back", "fwd" -> { val d = if (icon == "back") -1 else 1
                 for (o in floatArrayOf(-.35f, .35f)) { f.moveTo(cx + (o - .35f * d) * s, cy - .55f * s); f.lineTo(cx + (o + .35f * d) * s, cy); f.lineTo(cx + (o - .35f * d) * s, cy + .55f * s); f.close() } }
@@ -290,23 +422,18 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
 
     override fun onDraw(c: Canvas) {
         val r = min(width, height) / 2f; val cx = width / 2f; val cy = height / 2f
-        val base = cy + r * .82f                                  // slimes squash onto the ground they sit on
-        c.save()
-        c.scale(jelly.sx, jelly.sy, cx, if (primary) base else cy)
-        p.style = Paint.Style.FILL
-        if (primary) {
-            gel.drawShadow(c); gel.draw(c, blob)
-            p.color = Theme.INK
-        } else {
-            val gooAmt = max(bubble, if (checked) .8f else 0f)
-            if (gooAmt > 0.01f) {
-                c.save(); val k = .55f + .45f * gooAmt; c.scale(k, k, cx, cy)
-                val sl = c.saveLayerAlpha(null, (255 * gooAmt).toInt())
-                goo.draw(c, bubblePath, sparkle = false); c.restoreToCount(sl); c.restore()
+        c.save(); c.scale(jelly.sx, jelly.sy, cx, cy)
+        if (primary) { orb.drawHalo(c); orb.draw(c, goo.path(outline)) }
+        else {
+            val amt = max(bubble, if (checked) .85f else 0f)
+            if (amt > 0.01f) {
+                c.save(); val k = .6f + .4f * amt; c.scale(k, k, cx, cy)
+                val sl = c.saveLayerAlpha(null, (255 * amt).toInt()); clear.draw(c, goo.path(outline)); c.restoreToCount(sl)
+                c.restore()
             }
-            p.color = if (checked) Theme.ACCENT else Theme.TEXT
         }
-        c.drawPath(fillPath, p)
+        p.color = if (checked && !primary) Theme.ACCENT else Theme.TEXT
+        p.style = Paint.Style.FILL; c.drawPath(fillPath, p)
         p.style = Paint.Style.STROKE; c.drawPath(strokePath, p)
         c.restore()
         if (isFocused && !isInTouchMode) c.drawCircle(cx, cy, r - ring.strokeWidth, ring)   // crisp TV focus rim, never wobbles
@@ -314,10 +441,11 @@ class IconButton(ctx: Context, icon: String, private val primary: Boolean = fals
 }
 
 /**
- * Goo timeline: a translucent gel tube that fills with living green goo.  The playhead
- * is a slime droplet joined to the goo by a meniscus neck; it stretches with drag speed
- * and wobbles when let go.  Buffered goo, chapter gaps and amber ad/sponsor ranges sit in
- * the tube.  Repaints only when the playhead moves ≥ ½ device pixel (or while wobbling).
+ * Goo timeline: a clear glass tube that fills with translucent green goo.  The playhead
+ * is a goo bead the fill flows into through a cohesive neck; it smears along the tube with
+ * drag speed and ripples back when let go.  Buffered range, chapter gaps and amber
+ * skip ranges sit in the tube.  Repaints only when the playhead moves ≥ ½ device pixel
+ * (or while the bead is still settling).
  */
 class SeekBar(ctx: Context) : View(ctx) {
     var duration = 0.0; private set
@@ -329,18 +457,19 @@ class SeekBar(ctx: Context) : View(ctx) {
     var dragging = false; private set
     private var grow = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Theme.GLINT, .7f); strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+    private val tubeRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.WHITE, .75f); strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
     private val goo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val neck = Path()
-    private val drop = Path()
-    private val dropGel = Gel()
-    private val stretch = Jelly(this, stiffness = 360f, damping = 10f)
+    private val bead = Path()
+    private val beadMat = GooMaterial(Theme.ACCENT, center = .45f, edge = .9f, causticAlpha = .75f, rimDp = 1.2f, halo = .12f, edgeLight = .55f)
+    private val stretch = Jelly(this, stiffness = 300f, damping = 8f)
     private var lastX = 0f; private var lastT = 0L
 
     private fun px(t: Double) = if (duration > 0) (width - 2 * pad()) * (t / duration).coerceIn(0.0, 1.0) else 0.0
     private fun pad() = dp(14f)
-    private fun maxR() = dp(13f)
+    private fun maxR() = dp(12f)
 
     fun set(pos: Double? = null, duration: Double? = null, buffered: Double? = null) {
         var dirty = false
@@ -355,16 +484,15 @@ class SeekBar(ctx: Context) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (duration <= 0) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); dragging = true; animGrow(1f)
-                stretch.hold(.12f)                                          // the droplet squashes under the finger
+            MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); dragging = true; animGrow(1f); stretch.hold(.1f)
                 lastX = e.x; lastT = e.eventTime; pos = t(e.x); onScrub?.invoke(pos, false); invalidate() }
             MotionEvent.ACTION_MOVE -> {
                 val dt = (e.eventTime - lastT).coerceAtLeast(1)
                 val speed = abs(e.x - lastX) / dt / dp(1f)                   // dp per ms
-                stretch.hold((.12f + speed * .16f).coerceAtMost(.5f))        // fast drags smear it along the tube
+                stretch.hold((.1f + speed * .16f).coerceAtMost(.45f))        // fast drags smear the bead along the tube
                 lastX = e.x; lastT = e.eventTime
                 pos = t(e.x); onScrub?.invoke(pos, false); invalidate() }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pos = t(e.x); dragging = false; animGrow(0f); stretch.release(); stretch.poke(4f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pos = t(e.x); dragging = false; animGrow(0f); stretch.release(); stretch.poke(3f)
                 onScrub?.invoke(pos, true); invalidate()
                 if (e.actionMasked == MotionEvent.ACTION_UP) performClick() }
         }
@@ -376,17 +504,19 @@ class SeekBar(ctx: Context) : View(ctx) {
     private var growAnim: ValueAnimator? = null
     private fun animGrow(to: Float) { growAnim?.cancel(); growAnim = ValueAnimator.ofFloat(grow, to).apply { duration = 180; interpolator = DecelerateInterpolator(); addUpdateListener { grow = it.animatedValue as Float; invalidate() }; start() } }
 
-    // segment edges (chapter gaps) and shaders are rebuilt only when width/chapters/duration change
     private var segs = FloatArray(0)
     private var segKey = Triple(-1, emptyList<Double>(), -1.0)
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         val cy = h / 2f; val r = maxR()
-        goo.shader = LinearGradient(0f, cy - r, 0f, cy + r, intArrayOf(Theme.GEL_TOP, Theme.ACCENT, Theme.GEL_LOW, Theme.SEAM),
-            floatArrayOf(.2f, .45f, .68f, .85f), Shader.TileMode.CLAMP)
-        slimePath(drop, -r, -r, r, r * .98f)                       // droplet built at max size around (0,0)
-        dropGel.layout(-r, -r, r, r * .98f)
-        shine.strokeWidth = dp(1.3f)
+        goo.shader = LinearGradient(0f, cy - dp(5f), 0f, cy + dp(5f),
+            intArrayOf(withAlpha(Theme.GLINT, .9f), withAlpha(Theme.ACCENT, .78f), withAlpha(Theme.SEAM, .85f)), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
+        tubeRim.strokeWidth = dp(1f)
+        tubeRim.shader = LinearGradient(0f, cy - dp(5f), 0f, cy + dp(5f), intArrayOf(withAlpha(Color.WHITE, .45f), withAlpha(Color.WHITE, .05f), withAlpha(Theme.GLINT, .3f)),
+            floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        bead.reset(); bead.addCircle(0f, 0f, r, Path.Direction.CW)
+        beadMat.layout(this, -r, -r, r, r)
+        shine.strokeWidth = dp(1.2f)
     }
 
     private fun segments(x0: Float, x1: Float, d: Double): FloatArray {
@@ -412,9 +542,10 @@ class SeekBar(ctx: Context) : View(ctx) {
         val th = dp(6f) + dp(3f) * grow
         val d = if (duration > 0) duration else 1.0
         val sg = segments(x0, x1, d)
-        p.shader = null; p.style = Paint.Style.FILL
-        p.color = Theme.TRACK; fill(c, sg, x1, cy, th, p)
-        if (buffered > 0) { p.color = Theme.BUFFER; fill(c, sg, x0 + (x1 - x0) * (buffered / d).toFloat().coerceIn(0f, 1f), cy, th, p) }
+        p.style = Paint.Style.FILL
+        p.color = withAlpha(Color.WHITE, .1f); fill(c, sg, x1, cy, th, p)                 // the clear tube
+        fill(c, sg, x1, cy, th, tubeRim)
+        if (buffered > 0) { p.color = withAlpha(Theme.GLINT, .22f); fill(c, sg, x0 + (x1 - x0) * (buffered / d).toFloat().coerceIn(0f, 1f), cy, th, p) }
         if (skipRanges.isNotEmpty() && duration > 0) {
             p.color = withAlpha(Theme.WARN, .8f)
             for ((a, b) in skipRanges) {
@@ -424,139 +555,91 @@ class SeekBar(ctx: Context) : View(ctx) {
         }
         val xp = x0 + (x1 - x0) * (pos / d).toFloat().coerceIn(0f, 1f)
         fill(c, sg, xp, cy, th, goo)
-        if (xp - x0 > th) c.drawLine(x0 + th / 2, cy - th * .22f, max(x0 + th / 2, xp - dp(10f)), cy - th * .22f, shine)
+        if (xp - x0 > th) c.drawLine(x0 + th / 2, cy - th * .2f, max(x0 + th / 2, xp - dp(12f)), cy - th * .2f, shine)
         if (duration <= 0) return
-        // droplet + meniscus: the goo visibly pulls into the playhead
-        val k = (dp(8f) + dp(5f) * grow) / maxR()
+        val k = (dp(7f) + dp(5f) * grow) / maxR()
         val r = maxR() * k
         val sx = stretch.sx; val sy = stretch.sy
-        if (xp - x0 > r * 1.6f) {
-            val a = xp - r * 1.7f; val nx = xp - r * .5f * sx; val ny = r * .62f * sy
+        if (xp - x0 > r * 1.6f) {                                         // cohesive neck: the fill flows into the bead
+            val a = xp - r * 1.8f; val nx = xp - r * .5f * sx; val ny = r * .6f * sy
             neck.reset()
             neck.moveTo(a, cy - th / 2); neck.quadTo(xp - r * .95f, cy - th / 2, nx, cy - ny)
             neck.lineTo(nx, cy + ny); neck.quadTo(xp - r * .95f, cy + th / 2, a, cy + th / 2); neck.close()
             c.drawPath(neck, goo)
         }
-        c.save()
-        c.translate(xp, cy)
-        c.scale(k * sx, k * sy)
-        dropGel.draw(c, drop)
+        c.save(); c.translate(xp, cy); c.scale(k * sx, k * sy)
+        beadMat.drawHalo(c); beadMat.draw(c, bead)
         c.restore()
     }
 }
 
-/**
- * Message toast as a dollop of goo (volume, speed, skipped ads…): it splats in, wobbles,
- * then plops away.
- */
+/** Toast as a floating drop of dark goo: it swells in with a ripple and dissolves away. */
 class Pill(ctx: Context) : View(ctx) {
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.TEXT; textSize = ctx.dp(15f); typeface = UI_BOLD; textAlign = Paint.Align.CENTER }
     private var text = ""
-    private var bg: GooDrawable? = null
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.ACCENT }
-    private val jelly = Jelly(this, stiffness = 380f, damping = 9f) { j -> scaleX = j.sx; scaleY = j.sy }
-    private val hide = Runnable {
-        animate().alpha(0f).scaleX(1.18f).scaleY(.7f).translationY(dp(10f)).setDuration(200).start()
-    }
+    private val goo = GooBody(this, 64)
+    private val outline = Path()
+    private val mat = GooMaterial(0xFF0C1C1E.toInt(), center = .66f, edge = .84f, causticAlpha = 0f, rimDp = 1.4f, edgeLight = .1f)
+    private val jelly = Jelly(this, stiffness = 360f, damping = 10f) { j -> scaleX = j.sx; scaleY = j.sy }
+    private val hide = Runnable { animate().alpha(0f).scaleX(1.06f).scaleY(1.06f).setDuration(220).start() }
     init { alpha = 0f }
 
     fun show(t: String, ms: Long = 1300) {
         val fresh = alpha < .05f
         text = t; requestLayout(); invalidate()
-        animate().cancel(); translationY = 0f
+        animate().cancel()
         animate().alpha(1f).setDuration(120).start()
-        if (fresh) { jelly.snap(-.3f); jelly.release() } else jelly.poke(3f)
+        if (fresh) { jelly.snap(-.12f); jelly.release() } else jelly.poke(2f)
+        goo.poke(width * .25f, 0f, dp(260f)); goo.poke(width * .75f, height.toFloat(), -dp(200f))
         removeCallbacks(hide); postDelayed(hide, ms)
     }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((tp.measureText(text) + dp(56f)).toInt(), (tp.textSize + dp(28f)).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((tp.measureText(text) + dp(64f)).toInt(), (tp.textSize + dp(36f)).toInt())
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        pivotX = w / 2f; pivotY = h.toFloat()
-        bg = GooDrawable(h / 2f, rim = withAlpha(Theme.ACCENT, .55f), rimWidth = dp(1.5f)).apply { setBounds(0, 0, w, h) }
+        pivotX = w / 2f; pivotY = h / 2f
+        val m = dp(4f)
+        goo.layout(m, m, w - m, h - m, (h - 2 * m) / 2f)
+        mat.layout(this, m, m, w - m, h - m)
     }
     override fun onDraw(c: Canvas) {
-        bg?.draw(c)
-        c.drawCircle(dp(20f), height / 2f, dp(4f), dot)
+        mat.drawHalo(c); mat.draw(c, goo.path(outline))
+        c.drawCircle(dp(24f), height / 2f, dp(4f), dot)
         c.drawText(text, width / 2f + dp(6f), height / 2f - (tp.descent() + tp.ascent()) / 2, tp)
     }
 }
 
 /**
- * The loading / buffering slime: hops, squashes on landing, stretches on take-off and
- * blinks.  It animates only while shown; [asleep] makes a calm, eyes-closed idle slime
- * for empty states and the logo.
+ * A free-floating blob of clear goo that slowly morphs in place (loading, buffering,
+ * the logo, empty states).  Tap it and it ripples.  It animates only while shown.
  */
-class SlimeLoader(ctx: Context, var asleep: Boolean = false, private val bounce: Boolean = true) : View(ctx) {
-    private val body = Path()
-    private val gel = Gel()
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.INK; strokeCap = Paint.Cap.ROUND }
-    private val eyeHi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val eye = RectF(); private val mouth = RectF(); private val sh = RectF()
-    private var start = 0L
-    private var bl = 0f; private var bt = 0f; private var br = 0f; private var bb = 0f
-    private val poke = Jelly(this)
-    /** Seconds into the animation to draw, for deterministic snapshots; null = live. */
+class SlimeLoader(ctx: Context, morph: Float = .07f, speed: Float = 2.2f, tint: Int = Theme.ACCENT) : View(ctx) {
+    private val goo = GooBody(this, 48).apply { ambient = morph; ambientSpeed = speed; tension = 900f }
+    private val mat = GooMaterial(tint, center = .3f, edge = .85f, causticAlpha = .75f, rimDp = 1.4f, edgeLight = .6f)
+    private val outline = Path()
     var frozenTime: Float? = null
+        set(v) { field = v; goo.frozenTime = v; goo.kick() }
 
-    private val frame = object : Runnable {
-        override fun run() { invalidate(); if (animating()) postOnAnimation(this) }
-    }
-    private fun animating() = isShown && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled() && (bounce || asleep)
+    fun jiggle() = goo.pokeCenter(dp(240f))
 
-    init { isClickable = false }
-    /** A friendly prod: the slime wobbles. */
-    fun jiggle() = poke.poke(5f)
-
-    override fun onVisibilityChanged(v: View, visibility: Int) {
-        super.onVisibilityChanged(v, visibility)
-        if (animating()) { start = System.nanoTime(); removeCallbacks(frame); postOnAnimation(frame) }
-    }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (animating()) postOnAnimation(frame) }
-    override fun onDetachedFromWindow() { removeCallbacks(frame); super.onDetachedFromWindow() }
+    override fun onVisibilityChanged(v: View, visibility: Int) { super.onVisibilityChanged(v, visibility); if (isShown) goo.kick() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); goo.kick() }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        val s = if (bounce) min(w * .78f, h * .6f) else min(w * .8f, h * .88f)
-        bl = (w - s) / 2; br = bl + s; bb = h - s * .12f; bt = bb - s * .8f
-        slimePath(body, bl, bt, br, bb); gel.layout(bl, bt, br, bb)
-        sh.set(bl + s * .1f, bb - s * .05f, br - s * .1f, bb + s * .08f)
-        shadow.shader = RadialGradient(sh.centerX(), sh.centerY(), s * .42f, intArrayOf(0x66000000, 0), null, Shader.TileMode.CLAMP)
-            .also { val m = Matrix(); m.setScale(1f, sh.height() / sh.width(), sh.centerX(), sh.centerY()); it.setLocalMatrix(m) }
-        ink.strokeWidth = s * .045f
+        val s = min(w, h) * .74f; val cx = w / 2f; val cy = h / 2f
+        goo.layout(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2, s / 2)
+        mat.layout(this, cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2)
     }
 
-    override fun onDraw(c: Canvas) {
-        val s = br - bl; if (s <= 0f) return
-        val t = frozenTime ?: if (start == 0L) 0f else ((System.nanoTime() - start) / 1e9f)
-        var lift = 0f; var squash = 0f
-        if (bounce && !asleep && (frozenTime != null || ValueAnimator.areAnimatorsEnabled())) {
-            val u = (t % .95f) / .95f
-            if (u < .68f) { val a = u / .68f; lift = s * .32f * kotlin.math.sin(Math.PI * a).toFloat(); squash = -.1f * abs(kotlin.math.cos(Math.PI * a)).toFloat() }
-            else squash = .22f * kotlin.math.sin(Math.PI * (u - .68f) / .32f).toFloat()
-        } else if (asleep && ValueAnimator.areAnimatorsEnabled()) squash = .03f * kotlin.math.sin(t * 2.4f)     // slow breathing
-        squash += poke.x
-        val sx = 1f + squash; val sy = 1f / sx
-        val k = 1f - lift / (s * .9f)                                  // shadow shrinks as it leaves the ground
-        c.save(); c.scale(k, k, sh.centerX(), sh.centerY()); c.drawOval(sh, shadow); c.restore()
-        c.save()
-        c.translate(0f, -lift)
-        c.scale(sx, sy, (bl + br) / 2, bb)
-        gel.draw(c, body)
-        // face: two glossy eyes and a small smile (eyes close to sleep or blink)
-        val cx = (bl + br) / 2; val ey = bt + s * .46f; val dx = s * .17f
-        val blink = asleep || (t % 3.1f) in 2.95f..3.1f
-        for (side in intArrayOf(-1, 1)) {
-            val ex = cx + side * dx
-            if (blink) { ink.style = Paint.Style.STROKE; eye.set(ex - s * .06f, ey - s * .03f, ex + s * .06f, ey + s * .05f); c.drawArc(eye, 20f, 140f, false, ink) }
-            else {
-                ink.style = Paint.Style.FILL; eye.set(ex - s * .05f, ey - s * .085f, ex + s * .05f, ey + s * .085f); c.drawOval(eye, ink)
-                c.drawCircle(ex - s * .018f, ey - s * .04f, s * .02f, eyeHi)
-            }
-        }
-        ink.style = Paint.Style.STROKE
-        mouth.set(cx - s * .07f, ey + s * .03f, cx + s * .07f, ey + s * .13f); c.drawArc(mouth, 25f, 130f, false, ink)
-        c.restore()
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isClickable) return false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) goo.press(e.x, e.y, min(width, height) * .12f)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) goo.release()
+        return super.onTouchEvent(e)
     }
+
+    override fun onDraw(c: Canvas) { mat.drawHalo(c); mat.draw(c, goo.path(outline)) }
 }
 
 /** Presentation-interval graph: one bar per displayed frame, coloured by deviation from the ideal. */
