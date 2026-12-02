@@ -73,3 +73,13 @@ object Net {
     fun cacheBytes(): Long = dir().listFiles()?.sumOf { it.length() } ?: 0L
     fun clearCache() { dir().listFiles()?.forEach { it.delete() } }
 }
+
+/** Run independent requests at the same time (a home screen needs several); a slow one can't hold the rest. */
+object Par {
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(8) { r -> Thread(r, "frog-net").apply { isDaemon = true } }
+    fun <T> all(tasks: List<() -> T>, timeoutMs: Long = 15_000): List<T?> {
+        val futures = tasks.map { t -> pool.submit(java.util.concurrent.Callable { t() }) }
+        val end = System.currentTimeMillis() + timeoutMs
+        return futures.map { f -> runCatching { f.get((end - System.currentTimeMillis()).coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull().also { if (!f.isDone) f.cancel(true) } }
+    }
+}

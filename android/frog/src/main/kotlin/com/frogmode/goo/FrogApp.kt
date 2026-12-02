@@ -44,6 +44,23 @@ class FrogApp : app.lumen.LumenApp(), ImageLoaderFactory {
         .respectCacheHeaders(false)
         .build()
 
+    // ---- home screens kept in memory: switching worlds is instant, then refreshes quietly ----
+    private val homes = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, com.frogmode.goo.data.Home>>()
+    private fun hk(m: Mode, chip: String?) = "${m.name}/${chip ?: "All"}"
+    fun cachedHome(m: Mode, chip: String?) = homes[hk(m, chip)]?.second
+    fun homeIsFresh(m: Mode, chip: String?) = homes[hk(m, chip)]?.first?.let { System.currentTimeMillis() - it < 10 * 60_000 } == true
+    fun loadHome(m: Mode, chip: String?) = source(m).home(chip).also { homes[hk(m, chip)] = System.currentTimeMillis() to it }
+
+    @Volatile private var warmed = false
+    /** After the first screen is up, quietly load the other worlds (not on metered data; Live TV's index is big). */
+    fun prewarm(current: Mode) {
+        if (warmed) return; warmed = true
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        if (cm.isActiveNetworkMetered) return
+        Thread({ for (m in Mode.entries) if (m != current && m != Mode.LIVE && cachedHome(m, null) == null) runCatching { loadHome(m, null) } }, "frog-prewarm")
+            .apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
     companion object {
         fun of(c: Context) = c.applicationContext as FrogApp
         /** Tests swap in offline catalogues. */

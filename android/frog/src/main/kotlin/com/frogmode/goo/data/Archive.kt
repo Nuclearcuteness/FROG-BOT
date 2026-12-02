@@ -56,11 +56,12 @@ class Audiobooks : Source, HasMode {
     private fun q(chip: String?) = "collection:librivoxaudio" + (chip?.takeIf { it != "All" }?.let { " AND subject:(\"${it.lowercase()}\")" } ?: "")
 
     override fun home(chip: String?): Home {
-        val popular = Archive.search(q(chip)).map(::item)
-        val fresh = Archive.search(q(chip), sort = "publicdate desc", rows = 30).map(::item)
-        val shelves = mutableListOf(Shelf("New Releases", fresh), Shelf("Most Listened", popular.drop(12)))
-        if (chip == null || chip == "All") for (s in listOf("Mystery", "Science Fiction", "Poetry", "Children"))
-            runCatching { Archive.search(q(s), rows = 24).map(::item) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { shelves += Shelf(s, it) }
+        val subjects = if (chip == null || chip == "All") listOf("Mystery", "Science Fiction", "Poetry", "Children") else emptyList()
+        val got = Par.all(listOf<() -> List<Item>>({ Archive.search(q(chip)).map(::item) }, { Archive.search(q(chip), sort = "publicdate desc", rows = 30).map(::item) }) +
+            subjects.map { s -> { Archive.search(q(s), rows = 24).map(::item) } })
+        val popular = got[0] ?: throw java.io.IOException("Internet Archive unavailable")
+        val shelves = mutableListOf(Shelf("New Releases", got[1].orEmpty()), Shelf("Most Listened", popular.drop(12)))
+        subjects.forEachIndexed { i, s -> got[i + 2]?.takeIf { it.isNotEmpty() }?.let { shelves += Shelf(s, it) } }
         return Home(popular.take(12), shelves)
     }
 
@@ -120,12 +121,14 @@ class Music(private val ctx: Context) : Source, HasMode {
         val c = chip?.takeIf { it != "All" }
         val shelves = mutableListOf<Shelf>()
         var hero = emptyList<Item>()
-        if (c == null || c == "Albums") {
-            val albums = todaysArtists(10).mapNotNull { (n, s) -> bandcamp(n, s)?.take(3) }.flatten()
-            if (albums.isNotEmpty()) { hero = albums.shuffled(java.util.Random(7)).take(12); shelves += Shelf("Fresh from Bandcamp artists", albums) }
-        }
-        val live = if (c == null || c == "Live recordings") Archive.search("collection:etree", rows = 30).map { archiveItem(it, "Live recordings") } else emptyList()
-        val net = if (c == null || c == "Netlabels") Archive.search("collection:netlabels AND mediatype:audio", rows = 30).map { archiveItem(it, "Netlabels") } else emptyList()
+        val artists = if (c == null || c == "Albums") todaysArtists(10) else emptyList()
+        val got = Par.all(listOf<() -> List<Item>>(
+            { if (c == null || c == "Live recordings") Archive.search("collection:etree", rows = 30).map { archiveItem(it, "Live recordings") } else emptyList() },
+            { if (c == null || c == "Netlabels") Archive.search("collection:netlabels AND mediatype:audio", rows = 30).map { archiveItem(it, "Netlabels") } else emptyList() }) +
+            artists.map { (n, s) -> { bandcamp(n, s)?.take(3).orEmpty() } }, timeoutMs = 12_000)
+        val albums = got.drop(2).flatMap { it.orEmpty() }
+        if (albums.isNotEmpty()) { hero = albums.shuffled(java.util.Random(7)).take(12); shelves += Shelf("Fresh from Bandcamp artists", albums) }
+        val live = got[0].orEmpty(); val net = got[1].orEmpty()
         val genre = c?.takeIf { it !in setOf("Albums", "Live recordings", "Netlabels") }
         if (genre != null) shelves += Shelf(genre, Archive.search("collection:netlabels AND subject:(\"${genre.lowercase()}\")", rows = 40).map { archiveItem(it, "Netlabels") })
         if (live.isNotEmpty()) shelves += Shelf("Full recordings", live)

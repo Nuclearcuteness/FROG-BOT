@@ -48,11 +48,11 @@ abstract class Page(val act: FrogActivity) {
 }
 
 /** Vertical page body: scrolls, clears the status bar and the floating dock. */
-open class ScrollPage(act: FrogActivity) : Page(act) {
+open class ScrollPage(act: FrogActivity, private val edgeToEdge: Boolean = false) : Page(act) {
     protected val body = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     final override val view: View = ScrollView(act).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(body); clipToPadding = false }
     init { pad() }
-    private fun pad() = view.setPadding(0, act.topInset, 0, act.dockSpace)
+    private fun pad() = view.setPadding(0, if (edgeToEdge) 0 else act.topInset, 0, act.dockSpace)
     override fun onInsets() = pad()
 }
 
@@ -85,6 +85,8 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
     private val shelves = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     private val bell = IconButton(act, "bell", resting = .32f)
     private var chip: String? = null
+    /** One recycled-tile pool for every shelf on this page: scrolling shelves never inflate new tiles. */
+    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40) }
 
     init {
         // header
@@ -110,9 +112,13 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
         })
         body.addView(shelves, lp(-1, -2))
         chips.set(src.chips, null)
-        src.seed()?.let { render(it, seed = true) }
-        load(null)
+        val cached = act.app.cachedHome(mode, null)
+        when {
+            cached != null -> { render(cached, seed = false); if (!act.app.homeIsFresh(mode, null)) load(null, quiet = true) }
+            else -> { src.seed()?.let { render(it, seed = true) }; load(null) }
+        }
     }
+
 
     override fun onShow() { clock.text = "SYS  " + SimpleDateFormat("HH:mm", Locale.US).format(Date()) }
 
@@ -145,11 +151,13 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
         if (open) { switcher.alpha = 0f; switcher.translationY = -px(12f).toFloat(); switcher.animate().alpha(1f).translationY(0f).setDuration(200).start() }
     }
 
-    private fun load(ch: String?) {
+    private fun load(ch: String?, quiet: Boolean = false) {
         chip = ch
+        act.app.cachedHome(mode, ch)?.takeIf { !quiet }?.let { render(it, seed = !act.app.homeIsFresh(mode, ch)) }
         if (shelves.childCount == 0) shelves.addView(loading(act))
-        act.io({ src.home(ch) }) { r ->
-            r.onSuccess { render(it, seed = false) }.onFailure {
+        act.io({ act.app.loadHome(mode, ch) }) { r ->
+            r.onSuccess { if (ch == chip) { render(it, seed = false); act.app.prewarm(mode) } }.onFailure {
+                if (quiet) return@onFailure
                 if (shelves.childCount <= 1) { shelves.removeAllViews(); shelves.addView(errorCard(act, mode.label) { load(chip) }) }
                 else act.toast("Offline · showing what's saved")
             }
@@ -172,7 +180,7 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
     private fun addShelf(s: Shelf) {
         if (s.items.isEmpty()) return
         shelves.addView(shelfHeader(act, s.title) { act.push(GridPage(act, mode, s.title, s.items)) })
-        shelves.addView(ShelfView(act, mode, act::open).apply { set(s.items) }, lp(-1, -2))
+        shelves.addView(ShelfView(act, mode, act::open).apply { setRecycledViewPool(pool); set(s.items) }, lp(-1, -2))
     }
 
     private fun addPlaylists() {

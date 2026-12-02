@@ -295,7 +295,7 @@ class HeroCard(c: Context, private val mode: Mode) : GooPanel(c, c.dp(24f), GooP
         })
     }
     fun bind(i: Item, pos: Int, total: Int) {
-        eyebrow.text = "—  ${mode.eyebrow}"; counter.text = "${pos + 1}  /  $total"; title.text = i.title; meta.text = i.metaLine(); contentDescription = i.title
+        eyebrow.text = "——  ${mode.eyebrow}"; counter.text = "${pos + 1}  /  $total"; title.text = i.title; meta.text = i.metaLine(); contentDescription = i.title
         loadArt(art, i)
     }
     fun settle() = jelly.poke(1.6f)

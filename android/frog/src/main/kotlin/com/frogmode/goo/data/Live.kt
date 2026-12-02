@@ -19,15 +19,22 @@ class Live(private val playlists: () -> List<String>, private val country: () ->
                        var logo: String? = null, val streams: MutableList<Stream> = mutableListOf())
 
     private var index: List<Channel>? = null
+    private companion object {
+        const val API = "https://iptv-org.github.io/api/"
+        const val CATS = API + "categories.json"; const val CHANNELS = API + "channels.json"; const val STREAMS = API + "streams.json"; const val LOGOS = API + "logos.json"
+        const val DAY = 24 * Net.HOUR
+    }
     private var cats: Map<String, String> = emptyMap()
     override val chips: List<String> get() = listOf("All") + (cats.values.sorted().ifEmpty { listOf("General", "News", "Sports", "Music", "Movies", "Kids", "Entertainment", "Documentary") })
 
     @Synchronized private fun load(): List<Channel> {
         index?.let { return it }
-        cats = readArray(Net.file("https://iptv-org.github.io/api/categories.json")) { r -> var id = ""; var name = ""
+        // fetch the four index files together; channels and logos change rarely, so keep them a week
+        Par.all(listOf({ Net.file(CATS, 7 * DAY) }, { Net.file(CHANNELS, 7 * DAY) }, { Net.file(STREAMS, DAY) }, { Net.file(LOGOS, 7 * DAY) }), timeoutMs = 60_000)
+        cats = readArray(Net.file(CATS, 7 * DAY)) { r -> var id = ""; var name = ""
             r.beginObject(); while (r.hasNext()) when (r.nextName()) { "id" -> id = r.nextString(); "name" -> name = r.nextString(); else -> r.skipValue() }; r.endObject(); id to name }.toMap()
         val chans = HashMap<String, Channel>()
-        readArray(Net.file("https://iptv-org.github.io/api/channels.json")) { r ->
+        readArray(Net.file(CHANNELS, 7 * DAY)) { r ->
             var id = ""; var name = ""; var c = ""; var categories = emptyList<String>(); var nsfw = false; var closed = false; var site: String? = null; var logo: String? = null
             r.beginObject()
             while (r.hasNext()) when (r.nextName()) {
@@ -39,7 +46,7 @@ class Live(private val playlists: () -> List<String>, private val country: () ->
             r.endObject()
             if (!nsfw && !closed && "xxx" !in categories) chans[id] = Channel(id, name, c, categories, site, logo)
         }
-        readArray(Net.file("https://iptv-org.github.io/api/streams.json")) { r ->
+        readArray(Net.file(STREAMS, DAY)) { r ->
             var ch: String? = null; var url = ""; var q: String? = null; var ua: String? = null; var ref: String? = null
             r.beginObject()
             while (r.hasNext()) when (r.nextName()) { "channel" -> ch = str(r); "url" -> url = r.nextString(); "quality" -> q = str(r); "user_agent" -> ua = str(r); "referrer" -> ref = str(r); else -> r.skipValue() }
@@ -47,7 +54,7 @@ class Live(private val playlists: () -> List<String>, private val country: () ->
             ch?.let { chans[it]?.streams?.add(Stream(url, q, ua, ref)) }
         }
         runCatching {
-            readArray(Net.file("https://iptv-org.github.io/api/logos.json")) { r ->
+            readArray(Net.file(LOGOS, 7 * DAY)) { r ->
                 var ch: String? = null; var url: String? = null; var feed: String? = null
                 r.beginObject(); while (r.hasNext()) when (r.nextName()) { "channel" -> ch = str(r); "url" -> url = str(r); "feed" -> feed = str(r); else -> r.skipValue() }; r.endObject()
                 val c = ch?.let { chans[it] }; if (c != null && url != null && (c.logo == null || feed == null)) c.logo = url

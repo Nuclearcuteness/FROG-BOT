@@ -36,10 +36,11 @@ class Movies(private val ctx: Context) : Source, HasMode {
 
     override fun home(chip: String?): Home {
         val g = chip?.let { genres[it] }
-        val top = chart(g)
+        val extra = if (g == null) listOf("Action" to 4401, "Comedy" to 4404, "Science Fiction" to 4413, "Horror" to 4408, "Family" to 4410, "Documentary" to 4405) else emptyList()
+        val got = Par.all(listOf<() -> List<Item>>({ chart(g) }) + extra.map { (_, id) -> { chart(id, 25) } })
+        val top = got[0] ?: throw java.io.IOException("Apple charts unavailable")
         val shelves = mutableListOf(Shelf("Now Playing", top.drop(10).ifEmpty { top }))
-        if (g == null) for ((name, id) in listOf("Action" to 4401, "Comedy" to 4404, "Science Fiction" to 4413, "Horror" to 4408, "Family" to 4410, "Documentary" to 4405))
-            runCatching { chart(id, 25) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { shelves += Shelf(name, it) }
+        extra.forEachIndexed { i, (name, _) -> got[i + 1]?.takeIf { it.isNotEmpty() }?.let { shelves += Shelf(name, it) } }
         seedItems().takeIf { it.isNotEmpty() && g == null }?.let { shelves.add(1, Shelf("Coming Soon", it)) }
         return Home(top.take(20), shelves)
     }
@@ -56,7 +57,7 @@ class Movies(private val ctx: Context) : Source, HasMode {
 
     /** Apple's movie search is switched off, so search every chart (cached for hours) plus the seed. */
     override fun search(q: String): List<Item> {
-        val all = (listOf<Int?>(null) + genres.values.distinct()).flatMap { g -> runCatching { chart(g, 100) }.getOrDefault(emptyList()) } + seedItems()
+        val all = Par.all((listOf<Int?>(null) + genres.values.distinct()).map { g -> { chart(g, 100) } }).flatMap { it.orEmpty() } + seedItems()
         val words = q.lowercase().split(' ').filter { it.isNotBlank() }
         return all.distinctBy { it.id }.filter { m -> words.all { w -> m.title.lowercase().contains(w) } }.sortedBy { it.title.length }
     }
@@ -108,10 +109,10 @@ class Tv(private val ctx: Context) : Source, HasMode {
     override fun home(chip: String?): Home {
         val g = chip?.takeIf { it != "All" }
         fun f(l: List<Item>) = if (g == null) l else l.filter { g in it.genres || (g == "Science-Fiction" && "Science-Fiction" in it.genres) }
-        val air = f(today("US")); val web = f(runCatching { today(null) }.getOrDefault(emptyList()))
-        val gb = f(runCatching { today("GB") }.getOrDefault(emptyList()))
-        val popular = f(runCatching { JSONArray(Net.get("https://api.tvmaze.com/shows?page=${(300..330).random()}", 24 * Net.HOUR)).objects().map { show(it) } }.getOrDefault(emptyList())
-            .filter { it.poster != null }.sortedByDescending { it.extra["weight"]?.toIntOrNull() ?: 0 }.take(30))
+        val got = Par.all(listOf({ today("US") }, { today(null) }, { today("GB") },
+            { JSONArray(Net.get("https://api.tvmaze.com/shows?page=${(300..330).random()}", 24 * Net.HOUR)).objects().map { show(it) } }))
+        val air = f(got[0] ?: throw java.io.IOException("TVmaze unavailable")); val web = f(got[1].orEmpty()); val gb = f(got[2].orEmpty())
+        val popular = f(got[3].orEmpty().filter { it.poster != null }.sortedByDescending { it.extra["weight"]?.toIntOrNull() ?: 0 }.take(30))
         val seed = seedItems()
         return Home((web + air).sortedByDescending { it.extra["weight"]?.toIntOrNull() ?: 0 }.distinctBy { it.id }.take(20),
             listOfNotNull(Shelf("On The Air", air), Shelf("Streaming Today", web), Shelf("UK Tonight", gb),

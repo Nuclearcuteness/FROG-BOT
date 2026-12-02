@@ -34,7 +34,7 @@ import com.frogmode.goo.data.Net
  * watch on / listen), a heart, trailer, where-to-watch links, facts, the story, and its
  * episodes / tracks / chapters.
  */
-class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act) {
+class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act, edgeToEdge = true) {
     private val src = act.app.source(item.mode)
     private val actions = LinearLayout(act).apply { gravity = Gravity.CENTER_VERTICAL }
     private val rest = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
@@ -50,8 +50,8 @@ class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act) {
             addView(art, FrameLayout.LayoutParams(-1, -1))
             addView(View(act).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(withAlpha(Theme.POND[2], .35f), withAlpha(Theme.POND[1], .2f), Theme.POND[1])) }, FrameLayout.LayoutParams(-1, -1))
             addView(IconButton(act, "chevron", resting = .45f).apply { contentDescription = "Back"; setOnClickListener { @Suppress("DEPRECATION") act.onBackPressed() } },
-                FrameLayout.LayoutParams(px(50f), px(50f)).apply { setMargins(px(10f), px(8f), 0, 0) })
-        }, lp(-1, heroH))
+                FrameLayout.LayoutParams(px(50f), px(50f)).apply { setMargins(px(10f), act.topInset + px(8f), 0, 0) })
+        }, lp(-1, heroH + act.topInset))                                         // art runs up under the status bar
         // poster + title block, overlapping the backdrop
         body.addView(LinearLayout(act).apply {
             gravity = Gravity.BOTTOM; setPadding(px(16f), 0, px(16f), 0)
@@ -60,13 +60,13 @@ class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act) {
             addView(GooPanel(act, px(18f).toFloat(), GooPanel.Kind.Sheet, glassOver = true).apply { setPadding(px(5f), px(5f), px(5f), px(5f)); addView(poster, lp(-1, ((pw - px(10f)) * item.mode.posterRatio()).toInt())) }, lp(pw, -2))
             addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(px(14f), 0, 0, px(4f))
-                addView(text(act, 13f, Theme.GOO, Fonts.mono).apply { text = "—  ${item.mode.eyebrow}"; letterSpacing = .2f })
+                addView(text(act, 13f, Theme.GOO, Fonts.mono).apply { text = "——  ${item.mode.eyebrow}"; letterSpacing = .2f })
                 addView(text(act, 26f, Theme.TEXT, Fonts.display, 4).apply { text = item.title; setLineSpacing(0f, 1.02f); setPadding(0, px(6f), 0, px(6f)) })
                 addView(text(act, 13.5f, Theme.MUTED, Fonts.body, 2).apply { text = item.metaLine() })
             }, lp(0, -2, 1f))
         }, lp(-1, -2, t = -px(70f)))
         body.addView(actions, lp(-1, -2, l = px(16f), t = px(16f), r = px(16f)))
-        if (!item.description.isNullOrBlank()) desc.text = item.description
+        if (!item.description.isNullOrBlank()) desc.text = item.description else desc.visibility = View.GONE
         body.addView(desc, lp(-1, -2, l = px(18f), t = px(14f), r = px(18f)))
         desc.setOnClickListener { desc.maxLines = if (desc.maxLines == 6) Int.MAX_VALUE else 6 }
         body.addView(rest)
@@ -96,7 +96,7 @@ class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act) {
     private fun render(d: Detail) {
         detail = d
         renderActions(d)
-        d.item.description?.takeIf { it.isNotBlank() }?.let { desc.text = it }
+        d.item.description?.takeIf { it.isNotBlank() }?.let { desc.text = it; desc.visibility = View.VISIBLE }
         if (d.links.isNotEmpty()) {
             val row = LinearLayout(act).apply { setPadding(px(14f), 0, px(14f), 0) }
             d.links.forEach { l -> row.addView(GooButton(act, l.label + "  ↗") { act.run(l) }.apply { label.textSize = 13.5f; minimumHeight = px(44f) }, lp(-2, -2, r = px(8f))) }

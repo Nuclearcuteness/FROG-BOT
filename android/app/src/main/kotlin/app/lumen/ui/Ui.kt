@@ -429,7 +429,8 @@ class GooMaterial(private val tintOf: () -> Int = { Theme.GOO }, private val cen
             floatArrayOf(0f, .38f, .7f, 1f), Shader.TileMode.CLAMP)
         var sw = min(w * .34f, m * .62f); if (specMaxDp > 0f) sw = min(sw, view.dp(specMaxDp))         // a small glint, never a blob over text
         val sh = min(h * .16f, sw * .38f)
-        specOval.set(l + min(w * .16f, m * .22f), t + h * .12f, l + min(w * .16f, m * .22f) + sw, t + h * .12f + sh)
+        val sy = if (specMaxDp > 0f) min(h * .09f, view.dp(4f)) else h * .12f            // on panels the glint hugs the rim, clear of text
+        specOval.set(l + min(w * .16f, m * .22f), t + sy, l + min(w * .16f, m * .22f) + sw, t + sy + sh)
         spec.shader = RadialGradient(specOval.centerX(), specOval.centerY(), sw / 2, intArrayOf(withAlpha(Color.WHITE, specAlpha), withAlpha(Color.WHITE, .85f * specAlpha), withAlpha(Theme.GOO_HI, .25f * specAlpha), 0),
             floatArrayOf(0f, .35f, .62f, 1f), Shader.TileMode.CLAMP).also { val k = Matrix(); k.setScale(1f, sh / sw, specOval.centerX(), specOval.centerY()); it.setLocalMatrix(k) }
         // light scattered inside the volume: a soft glow that sits low and centred
