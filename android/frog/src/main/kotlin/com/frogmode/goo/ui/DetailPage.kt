@@ -186,6 +186,7 @@ class SettingsPage(act: FrogActivity) : ScrollPage(act) {
     private fun look() = gooDialog(act) { sheet, close ->
         val m = act.mode
         sheet.addView(gooTitle(act, "Look", "Each world has its own goo. Tint ${m.label} your way, or put it back."))
+        sheet.addView(toggle("Black style · white goo on black", act.app.store.black) { act.setBlack(it) }, lp(-1, -2, t = px(10f)))
         sheet.addView(toggle("Calmer motion", act.app.store.reduceMotion) { act.app.store.reduceMotion = it })
         sheet.addView(gooButtons(act, "Reset ${m.label}" to { act.app.store.setHue(m, null); act.retint(); close() }, "Colour wheel" to {
             close(); showGooPicker(act) { act.app.store.setHue(m, app.lumen.ui.Theme.hue); act.root.background = app.lumen.ui.pondBackground() }

@@ -76,5 +76,11 @@ class FrogShots {
         a.window.decorView.find(com.frogmode.goo.ui.FrogLogo::class.java).first { it.isShown }.performClick()
         shot(a, "switcher")
         for ((i, n) in listOf(1 to "search", 3 to "library", 4 to "settings")) { a.dock.select(i, user = true); shot(a, n) }
+        // the black style: white goo on black
+        a.dock.select(0, user = true); a.setBlack(true); until(30) { heroCount(a) > 0 }
+        shot(a, "black-home")
+        a.window.decorView.find(com.frogmode.goo.ui.FrogLogo::class.java).first { it.isShown }.performClick(); shot(a, "black-switcher")
+        a.setMode(Mode.MUSIC); until(60) { heroCount(a) > 0 }; shot(a, "black-music")
+        a.setBlack(false)
     }
 }

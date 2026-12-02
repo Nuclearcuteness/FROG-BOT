@@ -46,6 +46,9 @@ class Store(private val p: SharedPreferences) {
     var country: String
         get() = p.getString("country", null) ?: java.util.Locale.getDefault().country.ifBlank { "US" }
         set(v) = p.edit { putString("country", v) }
+    var black: Boolean
+        get() = p.getBoolean("black", false)
+        set(v) = p.edit { putBoolean("black", v) }
     var reduceMotion: Boolean
         get() = p.getBoolean("reduce_motion", false)
         set(v) = p.edit { putBoolean("reduce_motion", v) }

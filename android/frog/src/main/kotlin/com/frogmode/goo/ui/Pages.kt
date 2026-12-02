@@ -122,12 +122,19 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
         for (m in Mode.entries) {
             grid.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(4f), px(4f), px(4f), px(8f))
-                val f = FrogLogo(act, m).apply { setOnClickListener { boing(); act.setMode(m) } }
+                val f = FrogLogo(act, m, styled = false).apply { setOnClickListener { boing(); act.setMode(m) } }
                 addView(f, lp(px(58f), px(58f)))
                 addView(text(act, 11.5f, if (m == mode) Theme.GOO else Theme.MUTED, Fonts.mono).apply { text = m.label.uppercase(); letterSpacing = .1f })
                 if (m == mode) addView(GooBar(act).apply { rotation = 90f }, lp(px(5f), px(22f)))
             }, android.widget.GridLayout.LayoutParams().apply { width = (act.resources.displayMetrics.widthPixels - px(28f)) / 4 })
         }
+        // the black frog: white goo on black, in any world
+        grid.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(4f), px(4f), px(4f), px(8f))
+            addView(android.widget.ImageView(act).apply { setImageResource(com.frogmode.goo.R.drawable.logo_6); isClickable = true; isFocusable = true
+                contentDescription = "Black style"; setOnClickListener { act.setBlack(!FrogTheme.black) } }, lp(px(58f), px(58f)))
+            addView(text(act, 11.5f, if (FrogTheme.black) Theme.GOO else Theme.MUTED, Fonts.mono).apply { text = if (FrogTheme.black) "BLACK ✓" else "BLACK"; letterSpacing = .1f })
+        }, android.widget.GridLayout.LayoutParams().apply { width = (act.resources.displayMetrics.widthPixels - px(28f)) / 4 })
         switcher.addView(grid)
     }
 

@@ -56,7 +56,7 @@ object Theme {
 
     private val hsv = FloatArray(3)
     fun hsv(h: Float, s: Float, v: Float, a: Float = 1f): Int {
-        hsv[0] = ((h % 360f) + 360f) % 360f; hsv[1] = s.coerceIn(0f, 1f); hsv[2] = v.coerceIn(0f, 1f)
+        hsv[0] = ((h % 360f) + 360f) % 360f; hsv[1] = if (mono && h == pondHue) 0f else s.coerceIn(0f, 1f); hsv[2] = v.coerceIn(0f, 1f)
         return withAlpha(Color.HSVToColor(hsv), a)
     }
 
@@ -64,8 +64,12 @@ object Theme {
     fun gooFor(h: Float, s: Float) = hsv(h, .1f + .9f * s, .97f)
 
     /** Re-tint everything: [h] hue in degrees, [s] wheel radius 0..1 (centre = clear, edge = vivid). */
-    fun setGoo(h: Float, s: Float, pond: Float? = null) {
-        hue = h; sat = s.coerceIn(0f, 1f)
+    /** True while the palette is the black style: white goo on a black pond. */
+    var mono = false; private set
+
+    fun setGoo(h: Float, s: Float, pond: Float? = null, mono: Boolean = false) {
+        hue = h; sat = s.coerceIn(0f, 1f); this.mono = mono
+        if (mono) { setMono(); return }
         val gs = .1f + .9f * sat
         val dist = abs(((h - DEFAULT_HUE) % 360f + 540f) % 360f - 180f)          // 0 at mint … 180 opposite
         pondHue = pond ?: (h + 44f * (1f - dist / 180f))
@@ -79,6 +83,16 @@ object Theme {
         BUFFER = withAlpha(GLINT, .33f)
         POND = intArrayOf(hsv(pondHue, .74f, .21f), hsv(pondHue, .7f, .12f), hsv(pondHue, .66f, .086f))
         POND_GLOW = hsv(h + 22f, .6f, .88f, .3f)
+    }
+
+    /** White goo on black: every surface keeps its goo, only the colour drains out of it. */
+    private fun setMono() {
+        pondHue = -1000f                                   // sentinel: anything tinted "by the pond" turns grey
+        GOO = 0xFFF2F4F3.toInt(); GOO_HI = Color.WHITE; GLINT = Color.WHITE
+        ACCENT = Color.WHITE; ACCENT2 = 0xFFC9CDCB.toInt()
+        GLASS = hsv(0f, 0f, .12f, .62f); EDGE = withAlpha(Color.WHITE, .22f); BUFFER = withAlpha(Color.WHITE, .3f)
+        POND = intArrayOf(hsv(0f, 0f, .1f), hsv(0f, 0f, .05f), hsv(0f, 0f, .02f))
+        POND_GLOW = withAlpha(Color.WHITE, .1f)
     }
 
     init { setGoo(DEFAULT_HUE, DEFAULT_SAT) }

@@ -62,7 +62,7 @@ class FrogActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Fonts.init(this)
-        FrogTheme.apply(app.store.mode, app.store.hueFor(app.store.mode))
+        FrogTheme.apply(app.store.mode, app.store.hueFor(app.store.mode), app.store.black)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         root = FrameLayout(this).apply { background = pondBackground() }
         content = FrameLayout(this)
@@ -135,7 +135,7 @@ class FrogActivity : Activity() {
     fun setMode(m: Mode) {
         if (m == mode) return
         app.store.mode = m
-        FrogTheme.apply(m, app.store.hueFor(m))
+        FrogTheme.apply(m, app.store.hueFor(m), app.store.black)
         root.background = pondBackground()
         stacks[0].forEach { it.onDestroy() }; stacks[0].clear()
         stacks.forEachIndexed { i, s -> if (i != 0) s.forEach { it.onModeChanged() } }
@@ -144,7 +144,15 @@ class FrogActivity : Activity() {
     }
 
     /** Re-apply the current palette after a colour change in settings. */
-    fun retint() { FrogTheme.apply(mode, app.store.hueFor(mode)); root.background = pondBackground(); root.retintTree() }
+    fun retint() { FrogTheme.apply(mode, app.store.hueFor(mode), app.store.black); root.background = pondBackground(); root.retintTree() }
+
+    /** Black style on/off: everything re-tints live; home is rebuilt so the frog turns black. */
+    fun setBlack(on: Boolean) {
+        app.store.black = on
+        retint()
+        stacks[0].forEach { it.onDestroy() }; stacks[0].clear()
+        if (tab == 0) show(0) else stacks[0] += HomePage(this, mode)
+    }
 
     fun toast(t: String) = toast.show(t, 1800)
 

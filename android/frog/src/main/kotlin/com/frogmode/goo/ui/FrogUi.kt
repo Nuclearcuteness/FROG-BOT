@@ -58,10 +58,13 @@ object Fonts {
 object FrogTheme {
     var mode = Mode.ANIME; private set
     val accent get() = Theme.GOO
-    fun apply(m: Mode, hue: Float? = null) {
-        mode = m
-        Theme.setGoo(hue ?: m.hue, m.sat, pond = hue ?: m.hue)
+    /** Black style: white goo on a black pond, the black frog. */
+    var black = false; private set
+    fun apply(m: Mode, hue: Float? = null, black: Boolean = false) {
+        mode = m; this.black = black
+        Theme.setGoo(hue ?: m.hue, m.sat, pond = hue ?: m.hue, mono = black)
     }
+    fun logo(m: Mode) = if (black) R.drawable.logo_6 else m.logo
 }
 
 fun text(c: Context, size: Float, color: Int = Theme.TEXT, face: Typeface = Fonts.body, lines: Int = 1) = TextView(c).apply {
@@ -77,10 +80,14 @@ fun Context.px(v: Float) = (v * d).toInt()
 
 /** The frog: tap it and it squishes and wobbles (and opens the mode switcher). */
 @SuppressLint("ViewConstructor")
-class FrogLogo(c: Context, mode: Mode) : ImageView(c) {
+class FrogLogo(c: Context, mode: Mode, private val styled: Boolean = true) : ImageView(c) {
     private val jelly = Jelly(this, stiffness = 360f, damping = 9f) { j -> scaleX = j.sx; scaleY = j.sy }
-    var mode = mode; set(v) { field = v; setImageResource(v.logo) }
-    init { setImageResource(mode.logo); scaleType = ScaleType.FIT_CENTER; isClickable = true; isFocusable = true; contentDescription = "Frog ${mode.label}" }
+    var mode = mode; set(v) { field = v; setImageResource(if (styled) FrogTheme.logo(v) else v.logo) }
+    init {
+        setImageResource(if (styled) FrogTheme.logo(mode) else mode.logo)
+        // the black frog gets a soft white glow so it never sinks into the black pond
+        if (styled && FrogTheme.black) background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = c.dp(34f); colors = intArrayOf(withAlpha(Color.WHITE, .22f), 0) }
+        scaleType = ScaleType.FIT_CENTER; isClickable = true; isFocusable = true; contentDescription = "Frog ${mode.label}" }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h * .62f }
     override fun setPressed(pressed: Boolean) { if (pressed != isPressed) { if (pressed) jelly.hold(.14f) else { jelly.release(); jelly.poke(4f) } }; super.setPressed(pressed) }
     fun boing() = jelly.poke(5f)
