@@ -68,7 +68,7 @@ class FrogShots {
                 hero.getChildAt(0)?.performClick()
                 pump(4000)
                 shot(a, "detail-${m.name.lowercase()}", full = true)
-                @Suppress("DEPRECATION") a.onBackPressed()
+                a.goBack()
             }
         }
         a.setMode(Mode.ANIME); until(30) { heroCount(a) > 0 }

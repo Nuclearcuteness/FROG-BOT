@@ -87,6 +87,7 @@ class FrogActivity : Activity() {
             ins
         }
         setContentView(root)
+        if (android.os.Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         show(0, HomePage(this, mode))
     }
 
@@ -124,17 +125,22 @@ class FrogActivity : Activity() {
         p.onShow()
     }
 
-    @Deprecated("Activity back") override fun onBackPressed() {
+    /** Back: close the top page, then return to Home, then leave. */
+    fun goBack() {
         val s = stacks[tab]
         when {
             s.size > 1 -> { s.removeAt(s.lastIndex).onDestroy(); show(tab) }
             tab != 0 -> dock.select(0, user = true)
-            else -> @Suppress("DEPRECATION") super.onBackPressed()
+            else -> finish()
         }
     }
 
+    // Android 13+: predictive back gesture; older versions: the classic back key
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Activity back") override fun onBackPressed() = goBack()
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { @Suppress("DEPRECATION") onBackPressed(); return true }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { goBack(); return true }
         return super.onKeyDown(keyCode, event)
     }
 

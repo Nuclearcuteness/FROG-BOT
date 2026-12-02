@@ -75,7 +75,7 @@ class FrogOfflineTest {
         assertEquals(listOf("https://example.org/5/1.mp3", "https://example.org/5/2.mp3"), started.getStringArrayListExtra(app.lumen.PlayerExtras.PLAYLIST))
         assertEquals(1, a.app.store.history(Mode.MUSIC).size)
         // back closes the detail; dock tabs switch pages
-        @Suppress("DEPRECATION") a.onBackPressed(); pump()
+        a.goBack(); pump()
         assertTrue(a.window.decorView.find(DetailPage::class.java.let { View::class.java }).isNotEmpty())
         for (i in listOf(1, 2, 3, 4, 0)) { a.dock.select(i, user = true); pump(200) }
         ctl.pause().stop().destroy()

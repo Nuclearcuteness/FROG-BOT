@@ -317,7 +317,7 @@ class GridPage(act: FrogActivity, private val mode: Mode, title: String, items: 
                 override fun getItemViewType(p: Int) = if (p == 0) 0 else 1
                 override fun onCreateViewHolder(p: ViewGroup, t: Int) = object : RecyclerView.ViewHolder(
                     if (t == 0) LinearLayout(act).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, act.px(10f), 0, act.px(10f))
-                        addView(IconButton(act, "chevron", resting = .32f).apply { contentDescription = "Back"; setOnClickListener { @Suppress("DEPRECATION") act.onBackPressed() } }, lp(act.px(46f), act.px(46f)))
+                        addView(IconButton(act, "chevron", resting = .32f).apply { contentDescription = "Back"; setOnClickListener { act.goBack() } }, lp(act.px(46f), act.px(46f)))
                         addView(text(act, 26f, Theme.TEXT, Fonts.display).apply { text = title }, lp(0, -2, 1f, l = act.px(8f)))
                         layoutParams = RecyclerView.LayoutParams(-1, -2) }
                     else PosterTile(act, mode, tileW / act.d).apply { layoutParams = RecyclerView.LayoutParams(-2, -2).apply { setMargins(0, 0, act.px(10f), act.px(16f)) } }) {}
@@ -347,7 +347,7 @@ class SchedulePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) 
 
 fun backRow(act: FrogActivity, title: String): View = LinearLayout(act).apply {
     gravity = Gravity.CENTER_VERTICAL; setPadding(act.px(10f), act.px(10f), act.px(14f), act.px(4f))
-    addView(IconButton(act, "chevron", resting = .32f).apply { contentDescription = "Back"; setOnClickListener { @Suppress("DEPRECATION") act.onBackPressed() } }, lp(act.px(46f), act.px(46f)))
+    addView(IconButton(act, "chevron", resting = .32f).apply { contentDescription = "Back"; setOnClickListener { act.goBack() } }, lp(act.px(46f), act.px(46f)))
     addView(text(act, 26f, Theme.TEXT, Fonts.display).apply { text = title }, lp(0, -2, 1f, l = act.px(8f)))
 }
 

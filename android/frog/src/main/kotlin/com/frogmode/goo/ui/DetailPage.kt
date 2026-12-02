@@ -49,7 +49,7 @@ class DetailPage(act: FrogActivity, private val item: Item) : ScrollPage(act, ed
             val art = RoundImage(act, 0f).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = .85f; load(item.backdrop ?: item.poster) { crossfade(false) } }
             addView(art, FrameLayout.LayoutParams(-1, -1))
             addView(View(act).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(withAlpha(Theme.POND[2], .35f), withAlpha(Theme.POND[1], .2f), Theme.POND[1])) }, FrameLayout.LayoutParams(-1, -1))
-            addView(IconButton(act, "chevron", resting = .45f).apply { contentDescription = "Back"; setOnClickListener { @Suppress("DEPRECATION") act.onBackPressed() } },
+            addView(IconButton(act, "chevron", resting = .45f).apply { contentDescription = "Back"; setOnClickListener { act.goBack() } },
                 FrameLayout.LayoutParams(px(50f), px(50f)).apply { setMargins(px(10f), act.topInset + px(8f), 0, 0) })
         }, lp(-1, heroH + act.topInset))                                         // art runs up under the status bar
         // poster + title block, overlapping the backdrop
