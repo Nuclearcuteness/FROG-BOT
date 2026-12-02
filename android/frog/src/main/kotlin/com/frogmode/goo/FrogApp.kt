@@ -34,6 +34,7 @@ class FrogApp : app.lumen.LumenApp(), ImageLoaderFactory {
             Mode.LIVE -> Live({ store.iptvPlaylists }, { store.country })
             Mode.MUSIC -> Music(this)
             Mode.AUDIOBOOKS -> Audiobooks()
+            Mode.VAULT -> com.frogmode.goo.data.Vault(store)
         }
     }
 
@@ -49,6 +50,9 @@ class FrogApp : app.lumen.LumenApp(), ImageLoaderFactory {
     private fun hk(m: Mode, chip: String?) = "${m.name}/${chip ?: "All"}"
     fun cachedHome(m: Mode, chip: String?) = homes[hk(m, chip)]?.second
     fun homeIsFresh(m: Mode, chip: String?) = homes[hk(m, chip)]?.first?.let { System.currentTimeMillis() - it < 10 * 60_000 } == true
+    fun forgetHome(m: Mode) { homes.keys.removeAll { it.startsWith(m.name + "/") } }
+    /** The vault opens once per session after its PIN. */
+    @Volatile var vaultUnlocked = false
     fun loadHome(m: Mode, chip: String?) = source(m).home(chip).also { homes[hk(m, chip)] = System.currentTimeMillis() to it }
 
     @Volatile private var warmed = false
@@ -57,7 +61,7 @@ class FrogApp : app.lumen.LumenApp(), ImageLoaderFactory {
         if (warmed) return; warmed = true
         val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         if (cm.isActiveNetworkMetered) return
-        Thread({ for (m in Mode.entries) if (m != current && m != Mode.LIVE && cachedHome(m, null) == null) runCatching { loadHome(m, null) } }, "frog-prewarm")
+        Thread({ for (m in Mode.entries) if (m != current && m != Mode.LIVE && m != Mode.VAULT && cachedHome(m, null) == null) runCatching { loadHome(m, null) } }, "frog-prewarm")
             .apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
 

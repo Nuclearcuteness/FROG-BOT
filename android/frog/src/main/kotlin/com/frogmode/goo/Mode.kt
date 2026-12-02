@@ -12,6 +12,8 @@ enum class Mode(val label: String, val eyebrow: String, val color: Int, val logo
     MOVIES("Movies", "MOVIES", 0xFFFF4D5A.toInt(), R.drawable.logo_3, false),
     TV("TV", "TV", 0xFF3B9BFF.toInt(), R.drawable.logo_4, true),
     LIVE("Live TV", "LIVE NOW", 0xFFFFD23F.toInt(), R.drawable.logo_5, false),
+    /** The black frog: an empty world for your own sources, always white goo on black. */
+    VAULT("Vault", "VAULT", 0xFFF2F4F3.toInt(), R.drawable.logo_6, false),
     MUSIC("Music", "MUSIC", 0xFFFF6FD8.toInt(), R.drawable.logo_7, false),
     AUDIOBOOKS("Audiobooks", "AUDIOBOOKS", 0xFFFF8A2B.toInt(), R.drawable.logo_8, false);
 

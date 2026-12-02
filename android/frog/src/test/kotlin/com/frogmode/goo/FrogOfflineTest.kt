@@ -80,4 +80,38 @@ class FrogOfflineTest {
         for (i in listOf(1, 2, 3, 4, 0)) { a.dock.select(i, user = true); pump(200) }
         ctl.pause().stop().destroy()
     }
+
+    @Test fun vaultParsesYourPlaylistsAndFeeds() {
+        val m3u = "#EXTM3U\n#EXTINF:-1 tvg-logo=\"https://x/logo.png\" group-title=\"Films\" http-user-agent=\"UA1\",First\nhttps://cdn.example/a.m3u8\n#EXTINF:-1,Second\nrel/b.mp4\n"
+        val e = com.frogmode.goo.data.M3u.parse(m3u, "https://host.example/lists/my.m3u")
+        assertEquals(2, e.size)
+        assertEquals("First", e[0].name); assertEquals("https://x/logo.png", e[0].logo); assertEquals("UA1", e[0].ua); assertEquals("Films", e[0].group)
+        assertEquals("https://host.example/lists/rel/b.mp4", e[1].url)                       // relative entries resolve against the playlist
+        val rss = """<?xml version="1.0"?><rss xmlns:itunes="x" xmlns:media="y"><channel><title>Show</title><itunes:image href="https://img/ch.jpg"/>
+            <item><title>Ep 1</title><enclosure url="https://media/ep1.mp4" type="video/mp4"/><pubDate>Mon, 01 Dec 2026</pubDate><description>&lt;p&gt;Hello&lt;/p&gt;</description></item>
+            <item><title>Ep 2</title><media:content url="https://media/ep2.mp3"/><media:thumbnail url="https://img/ep2.jpg"/></item>
+            <item><title>No media</title></item></channel></rss>"""
+        val f = com.frogmode.goo.data.Feed.parse(rss)
+        assertEquals(listOf("Ep 1", "Ep 2"), f.map { it.title })
+        assertEquals("https://img/ch.jpg", f[0].image); assertEquals("https://img/ep2.jpg", f[1].image); assertEquals("Hello", f[0].description)
+    }
+
+    @Test fun vaultStartsEmptyAndLocksBehindItsPin() {
+        FrogApp.testSources = null                                                  // the real vault: empty, no network needed
+        val ctl = Robolectric.buildActivity(FrogActivity::class.java).setup()
+        val a = ctl.get(); pump()
+        a.app.store.vaultPin = "2468"
+        a.setMode(Mode.VAULT); pump()
+        assertEquals("PIN asked first", Mode.ANIME, a.mode)
+        val dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val field = dlg.window!!.decorView.find(android.widget.EditText::class.java).single()
+        field.setText("2468")
+        dlg.window!!.decorView.find(app.lumen.ui.GooButton::class.java).first { it.contentDescription == "Open" }.performClick(); pump()
+        assertEquals(Mode.VAULT, a.mode)
+        val goo = app.lumen.ui.Theme.GOO
+        assertTrue("vault goo is white", android.graphics.Color.red(goo) > 230 && android.graphics.Color.green(goo) > 230 && android.graphics.Color.blue(goo) > 230)
+        assertTrue("empty vault offers to add a source", a.window.decorView.find(app.lumen.ui.GooButton::class.java).any { it.contentDescription?.contains("Add a source") == true })
+        a.app.store.vaultPin = null
+        ctl.pause().stop().destroy()
+    }
 }

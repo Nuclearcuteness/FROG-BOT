@@ -62,7 +62,7 @@ object FrogTheme {
     var black = false; private set
     fun apply(m: Mode, hue: Float? = null, black: Boolean = false) {
         mode = m; this.black = black
-        Theme.setGoo(hue ?: m.hue, m.sat, pond = hue ?: m.hue, mono = black)
+        Theme.setGoo(hue ?: m.hue, m.sat, pond = hue ?: m.hue, mono = black || m == Mode.VAULT)
     }
     fun logo(m: Mode) = if (black) R.drawable.logo_6 else m.logo
 }
@@ -86,7 +86,7 @@ class FrogLogo(c: Context, mode: Mode, private val styled: Boolean = true) : Ima
     init {
         setImageResource(if (styled) FrogTheme.logo(mode) else mode.logo)
         // the black frog gets a soft white glow so it never sinks into the black pond
-        if (styled && FrogTheme.black) background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = c.dp(34f); colors = intArrayOf(withAlpha(Color.WHITE, .22f), 0) }
+        if (styled && (FrogTheme.black || mode == Mode.VAULT)) background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = c.dp(34f); colors = intArrayOf(withAlpha(Color.WHITE, .22f), 0) }
         scaleType = ScaleType.FIT_CENTER; isClickable = true; isFocusable = true; contentDescription = "Frog ${mode.label}" }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { pivotX = w / 2f; pivotY = h * .62f }
     override fun setPressed(pressed: Boolean) { if (pressed != isPressed) { if (pressed) jelly.hold(.14f) else { jelly.release(); jelly.poke(4f) } }; super.setPressed(pressed) }

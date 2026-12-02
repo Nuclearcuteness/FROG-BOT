@@ -107,6 +107,8 @@ object PlayerExtras {
     const val PLAYLIST = "lumen.playlist"                 // ArrayList<String> of URLs
     const val PLAYLIST_TITLES = "lumen.playlist.titles"   // ArrayList<String>, same length
     const val INDEX = "lumen.playlist.index"
+    /** Don't add to Lumen's recents. */
+    const val PRIVATE = "lumen.private"
 }
 
 class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdController.Host {
@@ -165,6 +167,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
     private var plIndex = 0
     private var directHeaders: Map<String, String> = emptyMap()
     private var directSubtitle: String? = null
+    private var directPrivate = false
     private var artworkView: ImageView? = null
     private var proxy: HlsProxy? = null
     private val skipper = Skipper()
@@ -326,6 +329,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         val urls = i?.getStringArrayListExtra(PlayerExtras.PLAYLIST)
         val headers = i?.getBundleExtra(PlayerExtras.HEADERS)?.let { b -> b.keySet().associateWith { b.getString(it).orEmpty() } }.orEmpty()
         directSubtitle = i?.getStringExtra(PlayerExtras.SUBTITLE)
+        directPrivate = i?.getBooleanExtra(PlayerExtras.PRIVATE, false) == true
         i?.getStringExtra(PlayerExtras.ARTWORK)?.let { loadArtwork(it) } ?: artworkView?.let { it.setImageDrawable(null); it.visibility = View.GONE }
         if (!urls.isNullOrEmpty()) {
             val titles = i.getStringArrayListExtra(PlayerExtras.PLAYLIST_TITLES).orEmpty()
@@ -364,7 +368,7 @@ class PlayerActivity : Activity(), Player.Listener, SurfaceHolder.Callback, DvdC
         extraOpts = directHeaders.mapNotNull { (k, v) -> when (k.lowercase()) { "referer", "referrer" -> "referrer" to v; "user-agent" -> "user-agent" to v; else -> null } }.toMap() +
             (directHeaders.filterKeys { it.lowercase() !in setOf("referer", "referrer", "user-agent") }.takeIf { it.isNotEmpty() }
                 ?.let { h -> mapOf("http-header-fields" to h.entries.joinToString(",") { "${it.key}: ${it.value.replace(",", "\\,")}" }) } ?: emptyMap())
-        app.remember(uri.toString(), title)
+        if (!directPrivate) app.remember(uri.toString(), title)
         start(uri.toString(), tag = "Stream")
     }
 

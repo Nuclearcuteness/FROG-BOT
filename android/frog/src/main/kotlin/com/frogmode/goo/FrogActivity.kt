@@ -18,7 +18,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.lumen.PlayerActivity
 import app.lumen.PlayerExtras
+import app.lumen.ui.GooDrawable
 import app.lumen.ui.Jelly
+import app.lumen.ui.Theme
+import app.lumen.ui.gooButtons
+import app.lumen.ui.gooDialog
+import app.lumen.ui.gooTitle
+import app.lumen.ui.withAlpha
 import app.lumen.ui.Pill
 import app.lumen.ui.pondBackground
 import app.lumen.ui.retintTree
@@ -62,6 +68,7 @@ class FrogActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Fonts.init(this)
+        if (app.store.mode == Mode.VAULT && app.store.vaultPin != null) app.store.mode = Mode.ANIME     // the vault never opens itself past its PIN
         FrogTheme.apply(app.store.mode, app.store.hueFor(app.store.mode), app.store.black)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         root = FrameLayout(this).apply { background = pondBackground() }
@@ -134,6 +141,7 @@ class FrogActivity : Activity() {
     /** Switch world: the goo, the pond and every surface re-tint live; home reloads for the new mode. */
     fun setMode(m: Mode) {
         if (m == mode) return
+        if (m == Mode.VAULT && app.store.vaultPin != null && !app.vaultUnlocked) { askVaultPin { setMode(m) }; return }
         app.store.mode = m
         FrogTheme.apply(m, app.store.hueFor(m), app.store.black)
         root.background = pondBackground()
@@ -156,6 +164,23 @@ class FrogActivity : Activity() {
 
     fun toast(t: String) = toast.show(t, 1800)
 
+    /** PIN gate for the vault (once per app start). */
+    fun askVaultPin(then: () -> Unit) {
+        val f = android.widget.EditText(this).apply {
+            hint = "PIN"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD; textSize = 20f
+            setTextColor(Theme.TEXT); setHintTextColor(withAlpha(Theme.MUTED, .8f)); gravity = Gravity.CENTER
+            background = GooDrawable(px(16f).toFloat(), { withAlpha(Theme.GLINT, .08f) }, { Theme.GOO }, px(1.5f).toFloat())
+            setPadding(px(14f), px(12f), px(14f), px(12f))
+        }
+        gooDialog(this) { sheet, close ->
+            sheet.addView(gooTitle(this, "Vault", "Enter your PIN"))
+            sheet.addView(f, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12f) })
+            sheet.addView(gooButtons(this, "Cancel" to close, "Open" to {
+                if (f.text.toString() == app.store.vaultPin) { app.vaultUnlocked = true; close(); then() } else { f.text.clear(); toast("Wrong PIN") }
+            }))
+        }.show()
+    }
+
     // ---- actions -------------------------------------------------------------------------
     fun open(item: Item) = push(DetailPage(this, item))
 
@@ -173,6 +198,7 @@ class FrogActivity : Activity() {
                 if (a.headers.isNotEmpty()) i.putExtra(PlayerExtras.HEADERS, Bundle().apply { a.headers.forEach { (k, v) -> putString(k, v) } })
                 a.artwork?.let { i.putExtra(PlayerExtras.ARTWORK, it) }
                 (a.subtitle ?: item?.title)?.let { i.putExtra(PlayerExtras.SUBTITLE, it) }
+                if (item?.mode == Mode.VAULT) i.putExtra(PlayerExtras.PRIVATE, true)
                 startActivity(i)
             }
         }

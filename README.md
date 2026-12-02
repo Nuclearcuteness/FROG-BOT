@@ -158,6 +158,7 @@ A from-scratch rebuild of FrogMode on the Lumen player and the goo design system
 | Live TV | iptv-org public channel index (no adult/closed channels) + your M3U playlists | in Lumen, with each stream's headers |
 | Music | artists' Bandcamp pages (bundled directory), Live Music Archive, netlabels | in Lumen as playlists; playlists of your own |
 | Audiobooks | LibriVox (public domain) via the Internet Archive | in Lumen, chapters as a playlist, downloadable |
+| Vault (black frog) | empty: only sources you add (M3U/M3U8 playlists, RSS/podcast-style feeds, direct links, web pages) | in Lumen; optional PIN; kept out of other worlds' Library/Continue and Lumen's recents |
 
 Each mode re-tints the goo, the pond background and the dock live. A colour wheel in Settings → Look re-tints a mode your way. There's an offline seed for first launch, and an on-disk cache so anything you've opened works offline. It installs next to Lumen (`com.frogmode.goo`).
 

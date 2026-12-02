@@ -97,7 +97,10 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
                 text = frogTitle(act, mode, Theme.GOO); ellipsize = null
                 setAutoSizeTextTypeUniformWithConfiguration(15, 25, 1, android.util.TypedValue.COMPLEX_UNIT_SP)        // FROG AUDIOBOOKS fits
             }, lp(0, px(40f), 1f, l = px(10f)))
-            addView(bell.apply { contentDescription = "What's new"; setOnClickListener { updatesSheet() } }, lp(px(50f), px(50f)))
+            if (mode == Mode.VAULT) {
+                addView(IconButton(act, "plus", resting = .32f).apply { contentDescription = "Add a source"; setOnClickListener { addSource() } }, lp(px(50f), px(50f)))
+                addView(IconButton(act, "lock", resting = .32f).apply { contentDescription = "Vault PIN"; setOnClickListener { pinSettings() } }, lp(px(50f), px(50f)))
+            } else addView(bell.apply { contentDescription = "What's new"; setOnClickListener { updatesSheet() } }, lp(px(50f), px(50f)))
             addView(IconButton(act, "dice", resting = .32f).apply { contentDescription = "Surprise me"; setOnClickListener { dice() } }, lp(px(50f), px(50f)))
             if (mode.calendar) addView(IconButton(act, "calendar", resting = .32f).apply { contentDescription = "Schedule"; setOnClickListener { act.push(SchedulePage(act, mode)) } }, lp(px(50f), px(50f)))
         })
@@ -134,13 +137,6 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
                 if (m == mode) addView(GooBar(act).apply { rotation = 90f }, lp(px(5f), px(22f)))
             }, android.widget.GridLayout.LayoutParams().apply { width = (act.resources.displayMetrics.widthPixels - px(28f)) / 4 })
         }
-        // the black frog: white goo on black, in any world
-        grid.addView(LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(4f), px(4f), px(4f), px(8f))
-            addView(android.widget.ImageView(act).apply { setImageResource(com.frogmode.goo.R.drawable.logo_6); isClickable = true; isFocusable = true
-                contentDescription = "Black style"; setOnClickListener { act.setBlack(!FrogTheme.black) } }, lp(px(58f), px(58f)))
-            addView(text(act, 11.5f, if (FrogTheme.black) Theme.GOO else Theme.MUTED, Fonts.mono).apply { text = if (FrogTheme.black) "BLACK ✓" else "BLACK"; letterSpacing = .1f })
-        }, android.widget.GridLayout.LayoutParams().apply { width = (act.resources.displayMetrics.widthPixels - px(28f)) / 4 })
         switcher.addView(grid)
     }
 
@@ -170,6 +166,7 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
         val history = act.app.store.history(mode)
         if (history.isNotEmpty()) addShelf(Shelf(if (mode in setOf(Mode.MUSIC, Mode.AUDIOBOOKS)) "Continue listening" else "Continue", history))
         if (mode == Mode.MUSIC) addPlaylists()
+        if (mode == Mode.VAULT) vaultSources(h)
         h.shelves.forEach(::addShelf)
         val saved = act.app.store.saved(mode)
         if (saved.isNotEmpty()) addShelf(Shelf("My list", saved))
@@ -196,6 +193,70 @@ class HomePage(act: FrogActivity, private val mode: Mode) : ScrollPage(act) {
     private fun newPlaylist() = app.lumen.ui.gooPrompt(act, "New playlist", "Name", "Create") { name ->
         act.app.store.savePlaylists(act.app.store.playlists() + com.frogmode.goo.data.Store.Playlist(name, emptyList()))
         act.toast("Playlist “$name” · add tracks from any album"); render(Home(emptyList(), emptyList()), false); load(chip)
+    }
+
+    // ---- the vault ------------------------------------------------------------------------
+    /** Your sources as goo chips (tap to open, long-press to remove), plus the empty state. */
+    private fun vaultSources(h: Home) {
+        val srcs = act.app.store.vaultSources()
+        shelves.addView(shelfHeader(act, "Your sources", null))
+        if (srcs.isEmpty()) {
+            shelves.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(28f), px(12f), px(28f), px(8f))
+                addView(SlimeLoader(act, morph = .05f, speed = 1.1f, idleSeconds = 5f).apply { isClickable = true; setOnClickListener { jiggle() } }, lp(px(120f), px(120f)))
+                addView(text(act, 15f, Theme.MUTED, Fonts.body, 5).apply { gravity = Gravity.CENTER; setPadding(0, px(12f), 0, px(14f))
+                    text = "Nothing here yet. Add an M3U playlist, a media feed, a direct video or audio link, or any web page with a video." })
+                addView(GooButton(act, "+  Add a source", primary = true) { addSource() })
+            })
+            return
+        }
+        val row = LinearLayout(act).apply { setPadding(px(16f), 0, px(16f), 0) }
+        for (s in srcs) row.addView(GooButton(act, s.name) { chips.set(chips.chips, s.name); load(s.name) }.apply {
+            setOnLongClickListener { removeSource(s); true }; contentDescription = "${s.name}, long-press to remove"
+        }, lp(-2, -2, r = px(8f)))
+        row.addView(GooButton(act, "+  Add") { addSource() })
+        shelves.addView(android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        if (h.shelves.isEmpty() && h.hero.isEmpty()) shelves.addView(text(act, 14f, Theme.MUTED, Fonts.body, 3).apply { text = "Couldn't read anything playable from your sources yet."; setPadding(px(20f), px(14f), px(20f), 0) })
+    }
+
+    private fun addSource() = gooDialog(act) { sheet, close ->
+        sheet.addView(gooTitle(act, "Add a source", "M3U / M3U8 playlist, RSS or podcast-style feed, a direct media link, or a web page."))
+        val name = vaultField("Name"); val url = vaultField("https://…").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        sheet.addView(name, lp(-1, -2, t = px(12f))); sheet.addView(url, lp(-1, -2, t = px(10f)))
+        sheet.addView(gooButtons(act, "Cancel" to close, "Add" to {
+            val u = url.text.toString().trim()
+            if (!u.startsWith("http")) { act.toast("Add a full link (https://…)") } else {
+                val n = name.text.toString().trim().ifBlank { android.net.Uri.parse(u).host ?: "Source" }
+                act.app.store.setVaultSources(act.app.store.vaultSources().filterNot { it.url == u } + com.frogmode.goo.data.Store.VaultSource(n, u))
+                close(); act.app.forgetHome(mode); chips.set(src.chips, null); load(null); act.toast("Added · $n")
+            }
+        }))
+    }.show()
+
+    private fun removeSource(s: com.frogmode.goo.data.Store.VaultSource) = gooDialog(act) { sheet, close ->
+        sheet.addView(gooTitle(act, "Remove ${s.name}?", s.url))
+        sheet.addView(gooButtons(act, "Keep" to close, "Remove" to {
+            act.app.store.setVaultSources(act.app.store.vaultSources().filterNot { it.url == s.url })
+            close(); act.app.forgetHome(mode); chips.set(src.chips, null); load(null)
+        }))
+    }.show()
+
+    private fun pinSettings() = gooDialog(act) { sheet, close ->
+        val has = act.app.store.vaultPin != null
+        sheet.addView(gooTitle(act, "Vault PIN", if (has) "The vault asks for this PIN once each time the app starts." else "Set a PIN and the vault asks for it once each time the app starts."))
+        val pin = vaultField("4–8 digits").apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
+        sheet.addView(pin, lp(-1, -2, t = px(12f)))
+        sheet.addView(gooButtons(act, *(listOfNotNull(if (has) "Remove PIN" to { act.app.store.vaultPin = null; close(); act.toast("PIN removed") } else null,
+            "Cancel" to close, "Save" to {
+                val v = pin.text.toString().trim()
+                if (v.length !in 4..8) act.toast("Use 4 to 8 digits") else { act.app.store.vaultPin = v; close(); act.toast("Vault PIN set") }
+            })).toTypedArray()))
+    }.show()
+
+    private fun vaultField(hint: String) = EditText(act).apply {
+        this.hint = hint; setSingleLine(); textSize = 15f; setTextColor(Theme.TEXT); setHintTextColor(withAlpha(Theme.MUTED, .8f)); typeface = Fonts.body
+        background = GooDrawable(px(16f).toFloat(), { withAlpha(Theme.GLINT, .08f) }, { withAlpha(Theme.GOO, .45f) }, px(1.5f).toFloat())
+        setPadding(px(14f), px(12f), px(14f), px(12f))
     }
 
     private fun dice() = act.io({ src.random() }) { r -> r.getOrNull()?.let(act::open) ?: act.toast("The dice rolled off the table · try again") }
@@ -361,7 +422,8 @@ class LibraryPage(act: FrogActivity) : ScrollPage(act) {
     private fun render(which: String) {
         list.removeAllViews()
         val m = Mode.entries.firstOrNull { it.label == which }
-        val saved = act.app.store.saved(m); val hist = act.app.store.history(m)
+        val saved = act.app.store.saved(m).filter { m == Mode.VAULT || it.mode != Mode.VAULT }
+        val hist = act.app.store.history(m).filter { m == Mode.VAULT || it.mode != Mode.VAULT }
         if (saved.isEmpty() && hist.isEmpty()) {
             list.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(px(30f), px(40f), px(30f), 0)
@@ -371,7 +433,7 @@ class LibraryPage(act: FrogActivity) : ScrollPage(act) {
             return
         }
         if (hist.isNotEmpty()) { list.addView(shelfHeader(act, "Continue", null)); list.addView(ShelfView(act, m ?: act.mode, act::open).apply { set(hist) }, lp(-1, -2)) }
-        for (mm in (m?.let { listOf(it) } ?: Mode.entries)) {
+        for (mm in (m?.let { listOf(it) } ?: Mode.entries.filter { it != Mode.VAULT })) {
             val s = saved.filter { it.mode == mm }; if (s.isEmpty()) continue
             list.addView(shelfHeader(act, "${mm.label} · ${s.size}") { act.push(GridPage(act, mm, mm.label, s)) })
             list.addView(ShelfView(act, mm, act::open).apply { set(s) }, lp(-1, -2))

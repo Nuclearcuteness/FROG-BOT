@@ -36,6 +36,14 @@ class Store(private val p: SharedPreferences) {
         savePlaylists(l)
     }
 
+    // ---- the vault: sources you add yourself -------------------------------------------
+    data class VaultSource(val name: String, val url: String)
+    fun vaultSources(): List<VaultSource> = runCatching { JSONArray(p.getString("vault", "[]")).objects().map { VaultSource(it.getString("n"), it.getString("u")) } }.getOrDefault(emptyList())
+    fun setVaultSources(l: List<VaultSource>) = p.edit { putString("vault", JSONArray(l.map { JSONObject().put("n", it.name).put("u", it.url) }).toString()) }
+    var vaultPin: String?
+        get() = p.getString("vault_pin", null)
+        set(v) = p.edit { if (v.isNullOrBlank()) remove("vault_pin") else putString("vault_pin", v) }
+
     // ---- settings -----------------------------------------------------------------
     var mode: Mode
         get() = runCatching { Mode.valueOf(p.getString("mode", Mode.ANIME.name)!!) }.getOrDefault(Mode.ANIME)
